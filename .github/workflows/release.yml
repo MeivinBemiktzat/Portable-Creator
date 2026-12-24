@@ -1,25 +1,30 @@
 name: release
-# Pushing a tag such as v0.1.0 builds the program from source, checks it on Windows and publishes it.
+# To release: set the version in app/Cargo.toml and add .github/release-notes/v<version>.md.
+# The program is built from source, checked on Windows and published; the tag is created here.
 on:
-  push: { tags: ['v*'] }
+  push: { branches: [main], paths: ['.github/release-notes/**', '.github/workflows/release.yml'] }
+  workflow_dispatch:
 permissions: { contents: read }
 jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    outputs: { tag: "${{ steps.v.outputs.tag }}" }
     steps:
       - uses: actions/checkout@v4
-      - name: The tag must match the version of the program
+      - id: v
         run: |
-          v=$(sed -n 's/^version = "\(.*\)"/\1/p' app/Cargo.toml | head -1)
-          [ "v$v" = "$GITHUB_REF_NAME" ] || { echo "::error::tag $GITHUB_REF_NAME, program $v"; exit 1; }
-          test -f ".github/release-notes/$GITHUB_REF_NAME.md"
+          v=v$(sed -n 's/^version = "\(.*\)"/\1/p' app/Cargo.toml | head -1)
+          test -f ".github/release-notes/$v.md"
+          if gh release view "$v" >/dev/null 2>&1; then echo "$v is already published"; else echo "tag=$v" >> "$GITHUB_OUTPUT"; fi
+        env: { GH_TOKEN: "${{ github.token }}" }
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq gcc-mingw-w64
       - run: rustup target add i686-pc-windows-gnu && rm -f dist/PortableCreator.exe && ./build.sh
       - uses: actions/upload-artifact@v4
         with: { name: PortableCreator, path: dist/PortableCreator.exe }
   check:
     needs: build
+    if: needs.build.outputs.tag != ''
     runs-on: windows-latest
     timeout-minutes: 10
     strategy: { matrix: { set: [nsis, msi, inno] } }
@@ -32,7 +37,7 @@ jobs:
       - run: tests/smoke.ps1 -Set ${{ matrix.set }}
         shell: pwsh
   publish:
-    needs: check
+    needs: [build, check]
     runs-on: ubuntu-latest
     permissions: { contents: write }
     steps:
@@ -42,5 +47,5 @@ jobs:
         with: { name: PortableCreator, path: out }
       - run: |
           cd out && sha256sum PortableCreator.exe > PortableCreator.exe.sha256 && cd ..
-          gh release create "$GITHUB_REF_NAME" out/PortableCreator.exe out/PortableCreator.exe.sha256 --verify-tag --title "Portable Creator ${GITHUB_REF_NAME#v}" --notes-file ".github/release-notes/$GITHUB_REF_NAME.md"
-        env: { GH_TOKEN: "${{ github.token }}" }
+          gh release create "$TAG" out/PortableCreator.exe out/PortableCreator.exe.sha256 --target "$GITHUB_SHA" --title "Portable Creator ${TAG#v}" --notes-file ".github/release-notes/$TAG.md"
+        env: { GH_TOKEN: "${{ github.token }}", TAG: "${{ needs.build.outputs.tag }}" }
