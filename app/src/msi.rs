@@ -66,7 +66,7 @@ impl Engine {
 }
 
 /// `msiexec` command line -> package and PROPERTY=value pairs
-fn parse_cmd(c: &str) -> (Option<String>, Vec<(String, String)>, bool) {
+pub fn parse_cmd(c: &str) -> (Option<String>, Vec<(String, String)>, bool) {
     let mut toks = vec![]; let mut cur = String::new(); let mut q = false;
     for ch in c.chars() { if ch == '"' { q = !q } else if ch.is_whitespace() && !q { if !cur.is_empty() { toks.push(std::mem::take(&mut cur)); } } else { cur.push(ch) } }
     if !cur.is_empty() { toks.push(cur); }

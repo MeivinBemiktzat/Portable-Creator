@@ -311,7 +311,7 @@ pub fn judge(l: &[(String, String)], console: bool) -> Result<Option<Note>, Note
     if g("hung").is_some() { return Err(n("hung", "")); }
     if g("class").is_some() {
         let title = lc(g("window").unwrap_or("")); let words: Vec<&str> = title.split(|c: char| !c.is_alphanumeric()).collect();
-        if ["error", "exception", "שגיאה"].iter().any(|b| words.contains(b)) || title.contains("microsoft .net") { return Err(n("error-dialog", g("window").unwrap_or(""))); }
+        if ["error", "exception", "שגיאה"].iter().any(|b| words.contains(b)) || title.contains("microsoft .net") { return Err(n("error-dialog", format!("{} {}", g("window").unwrap_or(""), g("dialog").unwrap_or("")).trim().trim_end_matches('/').trim())); }
         let text = format!("{} {}", g("window").unwrap_or(""), g("dialog").unwrap_or("")); let t = lc(&text);
         const BAD: [&str; 20] = ["error", "failed", "failure", "not found", "missing", "cannot", "could not", "can't", "unable to", ".dll", "0xc0", "exception", "must install", "to run this application", "stopped working", "corrupt", "reinstall", "שגיאה", "נכשל", "לא נמצא"];
         if g("dialog").is_some() && BAD.iter().any(|b| t.contains(b)) { return Err(n("error-dialog", text.trim().trim_end_matches('/').trim())); }

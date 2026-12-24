@@ -208,15 +208,15 @@ static void find_windows(FIND *f) {
     for (i = 0; i < l.n && i < 256; i++) f->pids[f->n++] = (DWORD)l.p[i];
     EnumWindows(enum_win, (LPARAM)f);
 }
-static BOOL CALLBACK child_text(HWND h, LPARAM lp) { WCHAR t[300]; if (GetWindowTextW(h, t, 300) > 3) { scat((WCHAR *)lp, t, 900); scat((WCHAR *)lp, L" / ", 900); } return TRUE; }
+static BOOL CALLBACK child_text(HWND h, LPARAM lp) { WCHAR t[300]; DWORD_PTR n = 0; t[0] = 0; if (SendMessageTimeoutW(h, WM_GETTEXT, 300, (LPARAM)t, SMTO_ABORTIFHUNG, 1000, &n) && n > 3) { scat((WCHAR *)lp, t, 900); scat((WCHAR *)lp, L" / ", 900); } return TRUE; }
 static void verify(PCW out, int secs, PROCESS_INFORMATION *pi) {
-    DWORD t0 = GetTickCount(), seen = 0, code = STILL_ACTIVE; FIND f; WCHAR b[1000], n[12]; HWND w = NULL, prev = NULL; BOOL hung = FALSE;
+    DWORD t0 = GetTickCount(), seen = 0, code = STILL_ACTIVE; FIND f; WCHAR b[1000], n[12]; HWND w = NULL, prev = NULL; int hung = 0;
     while (GetTickCount() - t0 < (DWORD)secs * 1000) {
         Sleep(250); find_windows(&f);
         if (f.best && f.area > 2500) {
             if (!seen || f.best != prev) { seen = GetTickCount(); prev = f.best; }
             w = f.best;                                                  /* a window without a caption may be a splash screen: wait longer */
-            if (GetTickCount() - seen > ((GetWindowLongW(w, GWL_STYLE) & WS_CAPTION) == WS_CAPTION ? 5000u : 14000u)) break;
+            if (GetTickCount() - seen > ((GetWindowLongW(w, GWL_STYLE) & WS_CAPTION) == WS_CAPTION ? 5000u : 25000u)) break;
         } else seen = 0;
         if (!job_count()) break;
     }
@@ -224,9 +224,10 @@ static void verify(PCW out, int secs, PROCESS_INFORMATION *pi) {
     if (w && seen) {
         DWORD_PTR res; hung = !SendMessageTimeoutW(w, WM_NULL, 0, 0, SMTO_ABORTIFHUNG, 5000, &res);
         b[0] = 0; GetWindowTextW(w, b, 300); log_event(out, L"window", b);
+        hung |= sstri(b, L"error") ? 2 : 0;                              /* a window titled "error": keep its text for the report */
         GetClassNameW(w, b, 200); log_event(out, L"class", b);
-        if (!scmpi(b, L"#32770")) { b[0] = 0; EnumChildWindows(w, child_text, (LPARAM)b); log_event(out, L"dialog", b); }
-        if (hung) log_event(out, L"hung", L"1");
+        if (!scmpi(b, L"#32770") || (hung & 2)) { b[0] = 0; EnumChildWindows(w, child_text, (LPARAM)b); log_event(out, L"dialog", b); }
+        if (hung & 1) log_event(out, L"hung", L"1");
     }
     if (code != STILL_ACTIVE) { utoa10(code, n); log_event(out, L"exit", n); }
     utoa10(job_count(), n); log_event(out, L"alive", n);

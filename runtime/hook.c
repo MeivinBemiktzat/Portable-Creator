@@ -63,7 +63,7 @@ typedef struct { WCHAR *prefix, *target; WCHAR kind; int len; } MAP;
 static MAP g_map[96]; static int g_nmap;
 
 static void parse_map(WCHAR *s) {
-    while (s && *s && g_nmap < 40) {
+    while (s && *s && g_nmap < 96) {
         MAP *m = &g_map[g_nmap]; WCHAR *t = s;
         while (*t && *t != '\t') t++;
         if (!*t) break;
@@ -541,7 +541,9 @@ static NTSTATUS NTAPI h_NtDeleteValueKey(HANDLE h, PUNICODE_STRING n) {
 }
 static NTSTATUS NTAPI h_NtDeleteKey(HANDLE h) {
     KEYENT *k = key_slot(h);
-    if (k->h == h && k->vpath) return k->late ? o_NtDeleteKey(k->late) : 0;
+    /* a key of this computer cannot be removed; saying so ends "delete until empty" loops */
+    if (k->h == h && k->vpath && !k->late) return ST_ACCESS_DENIED;
+    if (k->h == h && k->vpath) return o_NtDeleteKey(k->late);
     return o_NtDeleteKey(h);
 }
 /* primary / secondary handle of a merged key */
@@ -593,7 +595,27 @@ static NTSTATUS NTAPI h_NtEnumerateKey(HANDLE h, ULONG i, ULONG c, PVOID b, ULON
 static NTSTATUS NTAPI h_NtEnumerateValueKey(HANDLE h, ULONG i, ULONG c, PVOID b, ULONG l, PULONG r) {
     HANDLE x, y; return pair(h, &x, &y) ? enum_merged(h, x, y, i, c, b, l, r, TRUE) : o_NtEnumerateValueKey(h, i, c, b, l, r);
 }
+/* Private keys report the name of the location they stand for. Windows derives the user and machine
+ * halves of HKEY_CLASSES_ROOT from this name. */
+static BOOL public_name(HANDLE h, WCHAR *out) {
+    WCHAR f[MAXP]; int l; PCW v;
+    if (!g_hivepath[0] || !key_name(h, f) || !(l = spfx(f, g_hivepath)) || !f[l]) return FALSE;
+    v = f + l + 1;
+    if (!sncmpi(v, L"HKLM", 4) && (!v[4] || v[4] == '\\')) { scpy(out, L"\\REGISTRY\\MACHINE", MAXP); scat(out, v + 4, MAXP); return TRUE; }
+    if (sncmpi(v, L"HKCU", 4) || (v[4] && v[4] != '\\')) return FALSE;
+    scpy(out, g_user, MAXP);
+    if (spfx(v, L"HKCU\\Software\\Classes")) { scat(out, L"_Classes", MAXP); scat(out, v + 21, MAXP); } else scat(out, v + 4, MAXP);
+    return TRUE;
+}
 static NTSTATUS NTAPI h_NtQueryKey(HANDLE h, ULONG c, PVOID b, ULONG l, PULONG r) {
+    if (c == 3 && g_hive) {
+        WCHAR n[MAXP]; if (public_name(h, n)) {
+            ULONG len = slen(n) * 2; if (r) *r = len + 4;
+            if (l < 4) return ST_TOO_SMALL;
+            *(ULONG *)b = len; memcpy((BYTE *)b + 4, n, l - 4 < len ? l - 4 : len);
+            return l - 4 < len ? ST_OVERFLOW : 0;
+        }
+    }
     HANDLE x, y; NTSTATUS st = o_NtQueryKey(h, c, b, l, r);
     if ((c == 2 || c == 4) && (OK(st) || st == ST_OVERFLOW) && pair(h, &x, &y)) {
         /* sub-key count/longest name, value count/longest name/longest data (upper bounds are fine) */

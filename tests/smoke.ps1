@@ -22,7 +22,8 @@ foreach ($i in $all[$Set]) {
   if (-not (Test-Path $f)) { "download failed" | Set-Content $log; continue }
   $b = Snap; $t = Get-Date
   $p = Start-Process $exe "--convert $f --out C:\t\out --report C:\t\$n.report" -PassThru; $null = $p.Handle
-  if (-not $p.WaitForExit(200000)) { "TIMEOUT" | Set-Content $log; Shot "$n-timeout"; Get-Process | ? { $_.StartTime -gt $t } | Out-String | Add-Content $log; $p.Kill() }
+  for ($k = 0; $k -lt 6 -and -not $p.WaitForExit(9000); $k++) { if ($n -like 'aud*' -or $n -like 'sharex*') { Shot "$n-$k" } }
+  if (-not $p.WaitForExit(150000)) { "TIMEOUT" | Set-Content $log; Shot "$n-timeout"; Get-Process | ? { $_.StartTime -gt $t } | Out-String | Add-Content $log; $p.Kill() }
   Get-Content "C:\t\$n.report" -EA 0 | Add-Content $log
   "ci: exit=$($p.ExitCode); changes on the computer: " + ((Compare-Object $b (Snap)).InputObject -join '; ') | Add-Content $log
   if ($p.ExitCode -eq 2 -or $p.ExitCode -eq $null) { $bad++ }

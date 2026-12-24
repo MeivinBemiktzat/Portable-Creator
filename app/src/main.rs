@@ -1,5 +1,6 @@
 #![windows_subsystem = "windows"]
 mod convert; mod detect; mod lang; mod msi; mod pe; mod report; mod stamp; mod vfs; mod win; mod gui;
+#[cfg(test)] mod tests;
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
