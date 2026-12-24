@@ -6,6 +6,8 @@
 
 התוכנה עצמה אינה דורשת התקנה, הכנה או רכיבים נוספים. נדרש Windows 10 או 11.
 
+**[הורדת הגרסה האחרונה](https://github.com/MeivinBemiktzat/Portable-Creator/releases/latest)** · [מדריך למשתמש](USER-GUIDE.md) · [איך זה עובד](HOW-IT-WORKS.md)
+
 ## שימוש
 
 1. מפעילים את `PortableCreator.exe` וגוררים אליו קובץ התקנה.
@@ -54,7 +56,7 @@
 | הפעלה מאומתת (15) | 7-Zip, Atom, Audacity, Firefox, GIMP, HandBrake, JabRef, KeePassXC, Notepad++ (32 ו-64 סיביות), Notepad Next, Obsidian, ShareX, VLC, VS Code |
 | חלקי (5) | WinMerge ו-LibreOffice: נפתחות, אך תוכנות אחרות לא יוכלו להפעיל אותן כרכיב. PowerShell ו-Python: תוכנות מסוף, ללא אימות אוטומטי. Greenshot: פועלת ללא חלון |
 
-נבדקה ההפעלה בלבד, ולא כל היכולות של כל תוכנה. Windows 10 ו-11 הביתיות עוד לא נבדקו.
+נבדקה ההפעלה בלבד, ולא כל היכולות של כל תוכנה. Windows 10 ו-11 עוד לא נבדקו.
 
 ## דוחות בדיקה
 

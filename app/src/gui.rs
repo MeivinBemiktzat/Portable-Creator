@@ -120,7 +120,7 @@ fn home(p: &mut Pen) {
     let n = p.u.notice.clone(); if !n.is_empty() { p.mid(&n, 384, 24, 14, true, c.bad); }
     dest(p, 450);
     p.line(l!(p.u, "הכול נעשה במחשב הזה, בלי להתקין דבר.", "Everything happens on this computer; nothing gets installed."), 56, 528, 520, 20, 13, false, c.sub);
-    let v = concat!("1.0", ""); let r = p.r(W - 110, 528, 54, 20); p.text(v, r, 13, false, c.sub, if p.u.he { DT_LEFT } else { DT_RIGHT } | DT_SINGLELINE);
+    let v = env!("CARGO_PKG_VERSION"); let r = p.r(W - 110, 528, 54, 20); p.text(v, r, 13, false, c.sub, if p.u.he { DT_LEFT } else { DT_RIGHT } | DT_SINGLELINE);
 }
 fn ready(p: &mut Pen) {
     let c = p.c; let Some(i) = p.u.info.clone() else { p.mid(l!(p.u, "קורא את הקובץ…", "Reading the file…"), 240, 30, 17, false, c.sub); return };

@@ -1,0 +1,46 @@
+name: release
+# Pushing a tag such as v0.1.0 builds the program from source, checks it on Windows and publishes it.
+on:
+  push: { tags: ['v*'] }
+permissions: { contents: read }
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: The tag must match the version of the program
+        run: |
+          v=$(sed -n 's/^version = "\(.*\)"/\1/p' app/Cargo.toml | head -1)
+          [ "v$v" = "$GITHUB_REF_NAME" ] || { echo "::error::tag $GITHUB_REF_NAME, program $v"; exit 1; }
+          test -f ".github/release-notes/$GITHUB_REF_NAME.md"
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq gcc-mingw-w64
+      - run: rustup target add i686-pc-windows-gnu && rm -f dist/PortableCreator.exe && ./build.sh
+      - uses: actions/upload-artifact@v4
+        with: { name: PortableCreator, path: dist/PortableCreator.exe }
+  check:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 10
+    strategy: { matrix: { set: [nsis, msi, inno] } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: Remove-Item dist\PortableCreator.exe
+        shell: pwsh
+      - uses: actions/download-artifact@v4
+        with: { name: PortableCreator, path: dist }
+      - run: tests/smoke.ps1 -Set ${{ matrix.set }}
+        shell: pwsh
+  publish:
+    needs: check
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@v4
+      - run: rm -f dist/PortableCreator.exe
+      - uses: actions/download-artifact@v4
+        with: { name: PortableCreator, path: out }
+      - run: |
+          cd out && sha256sum PortableCreator.exe > PortableCreator.exe.sha256 && cd ..
+          gh release create "$GITHUB_REF_NAME" out/PortableCreator.exe out/PortableCreator.exe.sha256 --verify-tag --title "Portable Creator ${GITHUB_REF_NAME#v}" --notes-file ".github/release-notes/$GITHUB_REF_NAME.md"
+        env: { GH_TOKEN: "${{ github.token }}" }

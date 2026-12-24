@@ -2,13 +2,13 @@
 1 RT_MANIFEST "app.manifest"
 1 ICON "app.ico"
 1 VERSIONINFO
-FILEVERSION 1,0,0,0
-PRODUCTVERSION 1,0,0,0
+FILEVERSION 0,1,0,0
+PRODUCTVERSION 0,1,0,0
 FILEOS VOS_NT_WINDOWS32
 FILETYPE VFT_APP
 { BLOCK "StringFileInfo" { BLOCK "040904b0" {
   VALUE "FileDescription", "Portable Creator"
   VALUE "ProductName", "Portable Creator"
-  VALUE "FileVersion", "1.0.0"
-  VALUE "ProductVersion", "1.0.0" } }
+  VALUE "FileVersion", "0.1.0"
+  VALUE "ProductVersion", "0.1.0" } }
   BLOCK "VarFileInfo" { VALUE "Translation", 0x409, 1200 } }
