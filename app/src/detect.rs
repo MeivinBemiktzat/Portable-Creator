@@ -17,7 +17,7 @@ impl Kind {
         Kind::Msi => "", Kind::SevenZip | Kind::IExpress | Kind::Unknown => return None }) }
 }
 #[derive(Clone)]
-pub struct Info { pub kind: Kind, pub name: String, pub version: String, pub company: String, pub size: u64, pub needs64: bool }
+pub struct Info { pub kind: Kind, /* the name is only the file name */ pub guessed: bool, pub name: String, pub version: String, pub company: String, pub size: u64, pub needs64: bool }
 
 fn has(b: &[u8], n: &[u8]) -> bool { let f = n[0]; b.windows(n.len()).any(|x| x[0] == f && x == n) }
 fn wide(s: &str) -> Vec<u8> { s.encode_utf16().flat_map(|c| c.to_le_bytes()).collect() }
@@ -29,7 +29,7 @@ pub fn detect(p: &Path) -> Result<Info, String> {
     let mut tail = vec![0u8; size.min(64 << 10) as usize]; f.seek(SeekFrom::End(-(tail.len() as i64))).ok(); f.read_exact(&mut tail).ok();
     if head.starts_with(&[0xD0, 0xCF, 0x11, 0xE0]) {
         let (name, version, company, x64) = crate::msi::summary(p).ok_or("msi")?;
-        return Ok(Info { kind: Kind::Msi, name, version, company, size, needs64: x64 });
+        return Ok(Info { kind: Kind::Msi, guessed: false, name, version, company, size, needs64: x64 });
     }
     if !head.starts_with(b"MZ") { return Err("format".into()); }
     let v = version(p); let desc = lc(&format!("{} {}", v.description, v.product));
@@ -49,10 +49,10 @@ pub fn detect(p: &Path) -> Result<Info, String> {
         else if has(&head, b"7z\xBC\xAF\x27\x1C") { Kind::SevenZip }
         else { Kind::Unknown };
     let stem = p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-    let name = clean_name(if v.product.is_empty() { if v.description.is_empty() { &stem } else { &v.description } } else { &v.product }, &stem);
+    let name = clean_name(if v.product.is_empty() { &stem } else { &v.product }, &stem);
     let e = u32::from_le_bytes(head.get(0x3c..0x40).and_then(|b| b.try_into().ok()).unwrap_or([0; 4])) as usize;
     let needs64 = head.get(e + 4..e + 6) == Some(&[0x64, 0x86]);
-    Ok(Info { kind: k, name, version: v.version.replace(", ", ".").replace(',', "."), company: v.company, size, needs64 })
+    Ok(Info { kind: k, guessed: v.product.is_empty(), name, version: v.version.replace(", ", ".").replace(',', "."), company: v.company, size, needs64 })
 }
 
 /// "Foo 1.2 Setup" -> "Foo"
@@ -61,7 +61,7 @@ pub fn clean_name(n: &str, fallback: &str) -> String {
     let drop = |x: &str| { let l = lc(x.trim_matches(|c: char| "()[]-,".contains(c)));
         l.is_empty() || ["setup", "installer", "install", "installation", "x64", "x86", "64-bit", "32-bit", "win64", "win32", "version", "bootstrapper", "edition", "release", "stable", "for", "windows", "user", "sfx"].contains(&l.as_str())
         || (l.trim_start_matches('v').starts_with(|c: char| c.is_ascii_digit()) && l.contains('.')) };
-    let mut k = words.len(); while k > 1 && drop(words[k - 1]) { k -= 1; }
+    let mut k = words.len(); while k > 1 && drop(words[k - 1]) && !(k == 2 && lc(words[0]) == "inno") { k -= 1; }
     let r: String = words[..k].join(" ").chars().map(|c| if "\\/:*?\"<>|".contains(c) || c < ' ' { ' ' } else { c }).collect();
     let r = r.trim().trim_end_matches('.').to_string();
     if r.len() < 2 || drop(&r) { let f = fallback.split(['-', '_', ' ']).next().unwrap_or("App"); if f.len() > 1 { f.into() } else { "App".into() } } else { r }

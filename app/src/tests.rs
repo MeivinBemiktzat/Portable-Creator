@@ -11,7 +11,7 @@ fn l(v: &[(&str, &str)]) -> Vec<(String, String)> { v.iter().map(|a| (a.0.into()
     for (e, c, code) in [(l(&[("alive", "1")]), false, "no-window"), (l(&[("exit", "0"), ("alive", "0")]), true, "console")] { let n = judge(&e, c).unwrap().unwrap(); assert_eq!(n.code, code); assert!(crate::convert::limits(code)); }
 }
 #[test] fn a_word_that_contains_error_is_fine() { assert!(judge(&l(&[("window", "Terrorbyte"), ("class", "W"), ("alive", "1")]), false).is_ok()); }
-#[test] fn names() { for (a, b) in [("7-Zip 25.01 (x64 edition)", "7-Zip"), ("PuTTY release 0.81 (64-bit)", "PuTTY"), ("Notepad++ Installer", "Notepad++"), ("Setup", "file"), ("A/B: C", "A B  C")] { assert_eq!(clean_name(a, "file-1.0"), b); } }
+#[test] fn names() { for (a, b) in [("7-Zip 25.01 (x64 edition)", "7-Zip"), ("PuTTY release 0.81 (64-bit)", "PuTTY"), ("Notepad++ Installer", "Notepad++"), ("Setup", "file"), ("Inno Setup version 6.2.2", "Inno Setup"), ("A/B: C", "A B  C")] { assert_eq!(clean_name(a, "file-1.0"), b); } }
 #[test] fn msiexec_line() {
     let (p, v, o) = parse_cmd(r#" /i "C:\a b\x.msi" /qn /l*v "C:\log.txt" TARGETDIR="C:\My App" ALLUSERS=1"#); assert_eq!(p.unwrap(), r"C:\a b\x.msi"); assert_eq!(v, vec![("TARGETDIR".into(), r"C:\My App".into()), ("ALLUSERS".into(), "1".into())]); assert!(!o);
     assert!(parse_cmd("/x {GUID} /qn").2);

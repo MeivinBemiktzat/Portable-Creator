@@ -37,7 +37,7 @@ fn remove(p: &Path) -> bool { for _ in 0..12 { if !p.exists() || std::fs::remove
 
 fn work(o: &Options, sink: &dyn Sink, r: &mut Report, before: &BTreeSet<String>) -> R<()> {
     sink.step(Step::Analyse, -1, "");
-    let info = match detect(&o.installer) { Ok(i) => i, Err(e) if e == "format" || e == "msi" => return no("not-installer", ""), Err(e) => return no("unreadable", e) };
+    let mut info = match detect(&o.installer) { Ok(i) => i, Err(e) if e == "format" || e == "msi" => return no("not-installer", ""), Err(e) => return no("unreadable", e) };
     r.name = info.name.clone(); r.version = info.version.clone(); r.kind = info.kind.name().into();
     if info.needs64 && !is64() { return no("needs64", ""); }
     let mut root = o.out.join(format!("{} Portable", info.name)); let mut n = 2;
@@ -68,6 +68,16 @@ fn work(o: &Options, sink: &dyn Sink, r: &mut Report, before: &BTreeSet<String>)
     let events = log_lines(&root.join("Data\\capture.log")); tidy(&root);
     let mut list = programs(&root); if list.is_empty() { sample(&root, r); return no("nothing-installed", ""); }
     let shorts = shortcuts(&root); rank(&mut list, &shorts, &info.name);
+    // the installer did not say what it installs: use the name the program gives itself
+    if info.guessed {
+        let p = version(&list[0].path).product; let n = if p.is_empty() { info.name.clone() } else { clean_name(&p, &info.name) };
+        let to = o.out.join(format!("{n} Portable"));
+        if n != info.name && !to.exists() && to.as_os_str().len() <= 120 && std::fs::rename(&root, &to).is_ok() {
+            for x in list.iter_mut() { if let Ok(q) = x.path.strip_prefix(&root) { x.path = to.join(q); } }
+            root = to; r.root = root.clone(); info.name = n; r.name = info.name.clone();
+        }
+    }
+    let rt = root.join("Runtime"); let ini = rt.join("app.ini"); ini_set(&ini, "App", "Name", &info.name);
     let main = list[0].clone(); let rel = main.path.strip_prefix(&root).unwrap().to_string_lossy().into_owned();
     r.exe = rel.clone();
     if r.version.is_empty() { r.version = version(&main.path).version.replace(", ", ".").replace(',', "."); }
