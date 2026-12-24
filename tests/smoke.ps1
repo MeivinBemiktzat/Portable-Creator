@@ -1,29 +1,36 @@
-# Short check on real Windows: capture a few installers, start the result, look for leaks.
+# Short check on real Windows: converts a few installers with the finished program and records what happened.
+param([string]$Set = 'nsis')
 $ErrorActionPreference = 'Continue'
-New-Item -Force -ItemType Directory out-logs, C:\t | Out-Null
-$sets = @(
-  @{ n='npp32'; u='https://github.com/notepad-plus-plus/notepad-plus-plus/releases/download/v8.7/npp.8.7.Installer.exe'; a='/S'; e='ProgramFilesX86\Notepad++\notepad++.exe' },
-  @{ n='npp64'; u='https://github.com/notepad-plus-plus/notepad-plus-plus/releases/download/v8.7/npp.8.7.Installer.x64.exe'; a='/S'; e='ProgramFiles\Notepad++\notepad++.exe' },
-  @{ n='winmerge'; u='https://github.com/WinMerge/winmerge/releases/download/v2.16.44/WinMerge-2.16.44-x64-Setup.exe'; a='/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-'; e='ProgramFiles\WinMerge\WinMergeU.exe' }
-)
-function Snap { @(Get-ChildItem 'C:\Program Files','C:\Program Files (x86)',$env:APPDATA,$env:LOCALAPPDATA,$env:ProgramData -Name -EA 0) + @(Get-ChildItem HKCU:\Software,HKLM:\Software,HKLM:\Software\WOW6432Node -Name -EA 0) }
-foreach ($s in $sets) {
-  $log = "out-logs\$($s.n).txt"; $r = "C:\t\$($s.n)"
-  Invoke-WebRequest $s.u -OutFile "C:\t\$($s.n).exe"
-  New-Item -Force -ItemType Directory "$r\Runtime" | Out-Null; Copy-Item build\pc* "$r\Runtime"
+New-Item -Force -ItemType Directory out-logs, C:\t\out | Out-Null
+$gh = 'https://github.com'
+$all = @{
+  inno = @(@('winmerge.exe', "$gh/WinMerge/winmerge/releases/download/v2.16.44/WinMerge-2.16.44-x64-Setup.exe"), @('audacity.exe', "$gh/audacity/audacity/releases/download/Audacity-3.7.0/audacity-win-3.7.0-64bit.exe"))
+  nsis = @(@('npp32.exe', "$gh/notepad-plus-plus/notepad-plus-plus/releases/download/v8.7/npp.8.7.Installer.exe"), @('npp64.exe', "$gh/notepad-plus-plus/notepad-plus-plus/releases/download/v8.7/npp.8.7.Installer.x64.exe"))
+  msi  = @(@('7z.msi', "$gh/ip7z/7zip/releases/download/25.01/7z2501-x64.msi"), @('keepassxc.msi', "$gh/keepassxreboot/keepassxc/releases/download/2.7.9/KeePassXC-2.7.9-Win64.msi"))
+  net  = @(@('handbrake.exe', "$gh/HandBrake/HandBrake/releases/download/1.8.2/HandBrake-1.8.2-x86_64-Win_GUI.exe"), @('sharex.exe', "$gh/ShareX/ShareX/releases/download/v16.1.0/ShareX-16.1.0-setup.exe"))
+}
+function Snap { @(Get-ChildItem 'C:\', 'C:\Program Files', 'C:\Program Files (x86)', $env:APPDATA, $env:LOCALAPPDATA, "$env:LOCALAPPDATA\CrashDumps", $env:ProgramData -EA 0 | % FullName) + @(Get-ChildItem HKCU:\Software, HKLM:\Software, HKLM:\Software\WOW6432Node -Name -EA 0) }
+function Shot($name) {
+  Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+  $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $i = New-Object Drawing.Bitmap $b.Width, $b.Height
+  [Drawing.Graphics]::FromImage($i).CopyFromScreen(0, 0, 0, 0, $i.Size); $i.Save("$PWD\out-logs\$name.png")
+}
+$exe = "$PWD\dist\PortableCreator.exe"; $bad = 0
+foreach ($i in $all[$Set]) {
+  $n = $i[0]; $f = "C:\t\$n"; $log = "out-logs\$n.txt"
+  Invoke-WebRequest $i[1] -OutFile $f
+  if (-not (Test-Path $f)) { "download failed" | Set-Content $log; continue }
   $b = Snap; $t = Get-Date
-  $p = Start-Process "$r\Runtime\pc32.exe" "/capture `"C:\t\$($s.n).exe`" $($s.a)" -PassThru
-  if (-not $p.WaitForExit(90000)) { "TIMEOUT capture" | Add-Content $log; Get-Process | ? { $_.StartTime -gt $t } | Out-String | Add-Content $log; $p.Kill() }
-  "capture rc=$($p.ExitCode) sec=$([int]((Get-Date)-$t).TotalSeconds)" | Add-Content $log
-  "leaks: " + ((Compare-Object $b (Snap)).InputObject -join '; ') | Add-Content $log
-  Get-Content "$r\Data\capture.log" -EA 0 | Group-Object | % { "$($_.Count) $($_.Name)" } | Add-Content $log
-  Get-ChildItem "$r\Files" -Recurse -File -Name -EA 0 | Select-Object -First 60 | Add-Content $log
-  "[App]`r`nExe=Files\$($s.e)`r`nLevel=3`r`nProfile=$env:USERPROFILE" | Set-Content "$r\Runtime\app.ini" -Encoding ascii
-  $p = Start-Process "$r\Runtime\pc32.exe" "/verify 25 `"C:\t\$($s.n)-v.txt`"" -PassThru
-  if (-not $p.WaitForExit(60000)) { "TIMEOUT verify" | Add-Content $log; $p.Kill() }
-  "--- verify rc=$($p.ExitCode)" | Add-Content $log; Get-Content "C:\t\$($s.n)-v.txt" -EA 0 | Add-Content $log
-  "leaks: " + ((Compare-Object $b (Snap)).InputObject -join '; ') | Add-Content $log
-  Get-Content "$r\Data\verify.log" -EA 0 | ? { $_ -notmatch 'WINDOWS\\S' } | Select-Object -First 60 | Add-Content $log
-  Get-ChildItem "$r\Files\AppData","$r\Files\LocalAppData" -Recurse -Name -EA 0 | Select-Object -First 30 | Add-Content $log
+  $p = Start-Process $exe "--convert $f --out C:\t\out --report C:\t\$n.report" -PassThru; $null = $p.Handle
+  if (-not $p.WaitForExit(200000)) { "TIMEOUT" | Set-Content $log; Shot "$n-timeout"; Get-Process | ? { $_.StartTime -gt $t } | Out-String | Add-Content $log; $p.Kill() }
+  Get-Content "C:\t\$n.report" -EA 0 | Add-Content $log
+  "ci: exit=$($p.ExitCode); changes on the computer: " + ((Compare-Object $b (Snap)).InputObject -join '; ') | Add-Content $log
+  if ($p.ExitCode -eq 2 -or $p.ExitCode -eq $null) { $bad++ }
+}
+if ($Set -eq 'nsis') {   # the finished launcher, started the way a person would, and the window itself
+  $l = Get-ChildItem C:\t\out -Directory | Select-Object -First 1; $e = Get-ChildItem $l.FullName -Filter *.exe | Select-Object -First 1
+  if ($e) { $p = Start-Process $e.FullName -PassThru; Start-Sleep 6; Shot 'launcher'; Get-Process notepad* -EA 0 | % { $_.CloseMainWindow() } | Out-Null; $done = $p.WaitForExit(20000); "launcher ended with the program: $done" | Set-Content out-logs\launcher.txt }
+  $p = Start-Process $exe C:\t\npp64.exe -PassThru; Start-Sleep 4; Shot 'window'; $p.CloseMainWindow() | Out-Null
 }
 Get-Content out-logs\*.txt
+exit $bad

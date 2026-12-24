@@ -1,33 +1,43 @@
 name: build-and-smoke-test
+# Deliberately short: a few conversions on real Windows. Thorough testing is done on a real computer.
 on:
-  push:
+  push: { branches: [main] }
   workflow_dispatch:
 concurrency: { group: "${{ github.ref }}", cancel-in-progress: true }
 permissions: { contents: write }
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 8
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq gcc-mingw-w64
-      - run: ./build.sh
+      - run: rustup target add i686-pc-windows-gnu && ./build.sh
       - uses: actions/upload-artifact@v4
-        with: { name: build, path: build/pc* }
+        with: { name: PortableCreator, path: dist/PortableCreator.exe }
   smoke:
     needs: build
     runs-on: windows-latest
-    timeout-minutes: 8
+    timeout-minutes: 10
+    strategy: { fail-fast: false, matrix: { set: [inno, nsis, msi, net] } }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with: { name: build, path: build }
-      - run: tests/smoke.ps1
+        with: { name: PortableCreator, path: dist }
+      - run: tests/smoke.ps1 -Set ${{ matrix.set }}
         shell: pwsh
-      - name: publish log
+      - uses: actions/upload-artifact@v4
         if: always()
-        shell: bash
-        run: |
-          mkdir -p /tmp/r && cp -r out-logs/* /tmp/r/ 2>/dev/null || true
+        with: { name: "logs-${{ matrix.set }}", path: out-logs }
+  publish:
+    needs: smoke
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { pattern: logs-*, path: out-logs, merge-multiple: true }
+      - run: |
           git config user.name ci && git config user.email ci@users.noreply.github.com
           git checkout --orphan ci-results && git rm -rfq --cached . && git add -f out-logs && git commit -qm "results for ${GITHUB_SHA}" && git push -qf origin ci-results

@@ -13,3 +13,6 @@ rt i686-w64-mingw32 32 _DllEntry@12 _Entry &
 rt x86_64-w64-mingw32 64 DllEntry Entry &
 wait
 ls -l $O/pc*.*
+(cd app && cargo build --release --target i686-pc-windows-gnu ${PC_QUIET:+-q})
+cp app/target/i686-pc-windows-gnu/release/PortableCreator.exe dist/
+ls -l dist
