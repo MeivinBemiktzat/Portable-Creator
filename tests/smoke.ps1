@@ -40,6 +40,12 @@ if ($Set -eq 'nsis') {   # the finished launcher, started the way a person would
   if ($e) { $p = Start-Process $e.FullName -PassThru; Start-Sleep 6; Shot 'launcher'; Get-Process notepad* -EA 0 | % { $_.CloseMainWindow() } | Out-Null; $done = $p.WaitForExit(20000); "launcher ended with the program: $done" | Set-Content out-logs\launcher.txt }
   $p = Start-Process $exe C:\t\npp64.exe -PassThru; Start-Sleep 4; Shot 'window'; $p.CloseMainWindow() | Out-Null
 }
+if ($Set -eq 'more5') {   # LibreOffice shows another window first: does the program itself open?
+  $e = Get-ChildItem 'C:\t\out\LibreOffice Portable' -Filter *.exe -EA 0 | Select-Object -First 1
+  if ($e) { $null = Start-Process $e.FullName -PassThru
+    foreach ($k in 1..5) { Start-Sleep 12; Shot "office-$k"; Get-Process soffice*, updater* -EA 0 | % { "$k $($_.Name) $($_.MainWindowTitle)" } | Add-Content out-logs\office.txt }
+    Get-Process soffice*, updater* -EA 0 | Stop-Process -Force; Start-Sleep 3 }
+}
 foreach ($d in Get-ChildItem C:\t\out -Directory) {   # settings kept in the private registry
   $null = reg load HKU\PCT "$($d.FullName)\Data\registry.dat" 2>&1
   "$($d.Name): " + ((Get-ChildItem Registry::HKU\PCT\HKCU\Software, Registry::HKU\PCT\HKLM\Software -Name -EA 0) -join ', ') | Add-Content out-logs\registry-$Set.log

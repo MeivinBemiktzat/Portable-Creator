@@ -98,7 +98,7 @@ fn work(o: &Options, sink: &dyn Sink, r: &mut Report, before: &BTreeSet<String>)
             if sink.cancel().load(Relaxed) { return no("cancelled", ""); }
             sink.step(Step::Verify, ((3 - level) * 2 + round) as i32 * 16 + 8, if round == 0 { "first" } else { "second" });
             // the second start happens from another folder, to prove that no absolute path is needed
-            let moved = PathBuf::from(format!("{}~", root.display())); let at = if round == 1 && std::fs::rename(&root, &moved).is_ok() { &moved } else { &root };
+            let moved = PathBuf::from(format!("{}~", root.display())); let at = if round == 1 && (0..24).any(|i| { if i > 0 { sleep(250); } std::fs::rename(&root, &moved).is_ok() }) { &moved } else { &root };
             let v = launch(at, sink);
             if at == &moved { let mut back = false; for _ in 0..40 { if std::fs::rename(&moved, &root).is_ok() { back = true; break; } sleep(250); } if !back { r.root = moved; return no("locked", ""); } }
             else if round == 1 { r.note("not-moved", ""); }
