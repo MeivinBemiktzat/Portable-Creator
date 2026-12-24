@@ -1,0 +1,10 @@
+Microsoft Windows Server 2022 Datacenter
+7-Zip Portable: window=7-Zip | class=7-Zip::FM | alive=1 | ms=5469 | closed=1
+Audacity Portable: window=Searching for plugins | class=#32770 | dialog=...ת שלי\Audacity Portable\Files\ProgramFiles\Audacity\Plug-Ins\rms.ny / &Skip / Elapsed Time: / 00:00:05 / Cancel /  | alive=2 | ms=6766 | closed=0
+handbrake Portable: window=Check for updates? | class=#32770 | dialog=&Yes / Would you like to allow HandBrake to automatically check for updates? |  | You can change your choice at any time by changing the options in Preferences -> General -> Check for Updates /  | alive=1 | ms=5765 | closed=0
+KeePassXC Portable: window=KeePassXC | class=Qt51511QWindowIcon | alive=1 | ms=8719 | closed=1
+Notepad++ Portable: window=new 1 - Notepad++ | class=Notepad++ | alive=1 | ms=7265 | closed=1
+Notepad++ Portable (2): window=new 1 - Notepad++ | class=Notepad++ | alive=1 | ms=5469 | closed=1
+ShareX Portable: window=ShareX 16.1 | class=WindowsForms10.Window.8.app.0.fcf9a4_r9_ad1 | alive=1 | ms=7031 | closed=1
+WinMerge Portable: window=WinMerge | class=WinMergeWindowClassW | alive=1 | ms=5359 | closed=1
+changes on this computer: 

@@ -1,0 +1,23 @@
+portable-creator-report	1
+creator	0.1.0
+status	verified
+functions	unchecked
+name	Notepad++
+version	8.7
+installer	npp32.exe
+kind	NSIS
+os	Windows Server 2025 Datacenter build 26100
+level	3
+exe	Files\ProgramFilesX86\Notepad++\notepad++.exe
+size	19020309
+files	146
+seconds	15
+log	level 3 start 1: window=new 1 - Notepad++, class=Notepad++, alive=1, ms=6578, closed=1
+log	level 3 start 2: window=new 1 - Notepad++, class=Notepad++, alive=1, ms=5312, closed=1
+log	capture: hooked registry (x3)
+log	capture: installer-exit 0
+log	capture: process C:\Windows\SYSTEM32\regsvr32.exe
+log	capture: process C:\Windows\system32\regsvr32.exe
+log	verify: hooked registry (x3)
+log	verify: process C:\t\out\Notepad++ Portable\Files\ProgramFilesX86\Notepad++\updater\gup.exe
+ci: exit=0; changes on the computer: 

@@ -1,0 +1,27 @@
+portable-creator-report	1
+creator	0.1.0
+status	partial
+functions	unchecked
+name	WinMerge
+version	2.16.44.0
+installer	winmerge.exe
+kind	Inno Setup
+os	Windows Server 2025 Datacenter build 26100
+level	3
+exe	Files\ProgramFiles\WinMerge\WinMergeU.exe
+size	28092510
+files	225
+seconds	17
+note	task|
+note	com-server|WinMerge32BitPluginProxy.exe
+note	assoc|
+log	level 3 start 1: window=WinMerge, class=WinMergeWindowClassW, alive=1, ms=5312, closed=1
+log	level 3 start 2: window=WinMerge, class=WinMergeWindowClassW, alive=1, ms=5297, closed=1
+log	capture: hooked registry (x4)
+log	capture: installer-exit 0
+log	capture: process C:\Program Files\WinMerge\WinMerge32BitPluginProxy.exe
+log	capture: process C:\Program Files\WinMerge\WinMergeU.exe
+log	capture: process C:\Users\%USERNAME%\AppData\Local\Temp\PortableCreator_1550531545\is-C0AJQ.tmp\winmerge.tmp
+log	capture: task "C:\Windows\sysnative\WindowsPowerShell\v1.0\PowerShell.exe" -c "$host.ui.RawUI.WindowTitle = 'Registering WinMergeContextMenu package...'; if ((Get-AppxPackage -name WinMerge) -eq $null) { Add-AppxPackage \"C:\Program Files\WinMerge\WinMergeContextMenuPackage.msix\" -ExternalLocation \"C:\Program Files\WinMerge\"}"
+log	verify: hooked registry (x2)
+ci: exit=1; changes on the computer: 

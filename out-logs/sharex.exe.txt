@@ -1,0 +1,23 @@
+portable-creator-report	1
+creator	0.1.0
+status	verified
+functions	unchecked
+name	ShareX
+version	16.1.0
+installer	sharex.exe
+kind	Inno Setup
+os	Windows Server 2025 Datacenter build 26100
+level	3
+exe	Files\ProgramFiles\ShareX\ShareX.exe
+size	144609112
+files	588
+seconds	42
+note	assoc|
+log	level 3 start 1: window=ShareX 16.1, class=WindowsForms10.Window.8.app.0.3aa54a0_r8_ad1, alive=1, ms=5765, closed=1
+log	level 3 start 2: window=ShareX 16.1, class=WindowsForms10.Window.8.app.0.3bd0390_r8_ad1, alive=1, ms=6032, closed=1
+log	capture: hooked registry (x3)
+log	capture: installer-exit 0
+log	capture: process C:\Program Files\ShareX\ShareX.exe
+log	capture: process C:\Users\%USERNAME%\AppData\Local\Temp\PortableCreator_2726671654\is-893GV.tmp\sharex.tmp
+log	verify: hooked registry (x2)
+ci: exit=0; changes on the computer: 

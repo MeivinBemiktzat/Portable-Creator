@@ -1,0 +1,27 @@
+portable-creator-report	1
+creator	0.1.0
+status	verified
+functions	unchecked
+name	Audacity
+version	3.7.0.0
+installer	audacity.exe
+kind	Inno Setup
+os	Windows Server 2025 Datacenter build 26100
+level	3
+exe	Files\ProgramFiles\Audacity\Audacity.exe
+size	86895457
+files	288
+seconds	21
+note	assoc|
+log	level 3 start 1: window=Audacity, class=wxWindowNR, alive=2, ms=8375, closed=1
+log	level 3 start 2: window=Audacity, class=wxWindowNR, alive=2, ms=7859, closed=1
+log	capture: hooked registry (x3)
+log	capture: installer-exit 0
+log	capture: process C:\Users\%USERNAME%\AppData\Local\Temp\PortableCreator_3885942959\is-5GQ0P.tmp\audacity.tmp
+log	capture: process C:\Users\%USERNAME%\AppData\Local\Temp\PortableCreator_3885942959\is-M2F4P.tmp\_isetup\_setup64.tmp
+log	verify: hooked registry (x6)
+log	verify: process C:\t\out\Audacity Portable\Files\ProgramFiles\Audacity\Audacity.exe
+log	verify: process C:\t\out\Audacity Portable\Files\ProgramFiles\Audacity\crashpad_handler.exe
+log	verify: process C:\t\out\Audacity Portable~\Files\ProgramFiles\Audacity\Audacity.exe
+log	verify: process C:\t\out\Audacity Portable~\Files\ProgramFiles\Audacity\crashpad_handler.exe
+ci: exit=0; changes on the computer: 

@@ -1,0 +1,26 @@
+portable-creator-report	1
+creator	0.1.0
+status	verified
+functions	unchecked
+name	KeePassXC
+version	2.7.9
+installer	keepassxc.msi
+kind	Windows Installer (MSI)
+os	Windows Server 2025 Datacenter build 26100
+level	3
+exe	Files\ProgramFiles\KeePassXC\KeePassXC.exe
+size	79479401
+files	144
+seconds	16
+note	added-dll|vcruntime140.dll
+note	added-dll|vcruntime140_1.dll
+note	added-dll|msvcp140.dll
+note	added-dll|msvcp140_1.dll
+note	msi-actions|2
+note	assoc|
+log	level 3 start 1: window=KeePassXC, class=Qt51511QWindowIcon, alive=1, ms=8313, closed=1
+log	level 3 start 2: window=KeePassXC, class=Qt51511QWindowIcon, alive=1, ms=5282, closed=1
+log	capture: msi-actions 2
+log	capture: msi-applied KeePassXC
+log	verify: hooked registry (x2)
+ci: exit=0; changes on the computer: 

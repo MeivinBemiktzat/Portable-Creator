@@ -1,0 +1,23 @@
+portable-creator-report	1
+creator	0.1.0
+status	verified
+functions	unchecked
+name	handbrake
+version	1.8.2
+installer	handbrake.exe
+kind	NSIS
+os	Windows Server 2025 Datacenter build 26100
+level	3
+exe	Files\ProgramFiles\HandBrake\HandBrake.exe
+size	276014143
+files	498
+seconds	31
+note	added-net|Microsoft.NETCore.App 8.0.34
+note	added-net|Microsoft.WindowsDesktop.App 8.0.34
+log	level 3 start 1: window=HandBrake, class=HwndWrapper[HandBrake;;11105fa4-dc50-485b-9745-e5bff5667524], alive=1, ms=6828, closed=1
+log	level 3 start 2: window=Check for updates?, class=#32770, dialog=&Yes / Would you like to allow HandBrake to automatically check for updates?, alive=1, ms=5562, closed=0
+log	module of this computer: C:\ProgramData\Microsoft\Windows Defender\Platform\4.18.26100.4-0\MpOav.dll
+log	capture: hooked registry
+log	capture: installer-exit 0
+log	verify: hooked registry (x2)
+ci: exit=0; changes on the computer: 

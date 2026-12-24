@@ -1,0 +1,20 @@
+portable-creator-report	1
+creator	0.1.0
+status	verified
+functions	unchecked
+name	7-Zip
+version	25.01.00.0
+installer	7z.msi
+kind	Windows Installer (MSI)
+os	Windows Server 2025 Datacenter build 26100
+level	3
+exe	Files\ProgramFiles\7-Zip\7zFM.exe
+size	9276691
+files	123
+seconds	13
+note	shell-ext|
+log	level 3 start 1: window=7-Zip, class=7-Zip::FM, alive=1, ms=5313, closed=1
+log	level 3 start 2: window=7-Zip, class=7-Zip::FM, alive=1, ms=5344, closed=1
+log	capture: msi-applied 7-Zip 25.01 (x64 edition)
+log	verify: hooked registry (x2)
+ci: exit=0; changes on the computer: 
