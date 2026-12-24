@@ -12,7 +12,10 @@ function Shot($name) {
   $i = New-Object Drawing.Bitmap $s.Width, $s.Height; [Drawing.Graphics]::FromImage($i).CopyFromScreen(0, 0, 0, 0, $i.Size); $i.Save("$PWD\out-logs\$name.png")
 }
 $k = 0
-$jobs = foreach ($d in Get-ChildItem 'D:\התוכנות שלי' -Directory) {
+# JabRef did not start from a Hebrew folder on English Windows, so it is checked from an English one
+Move-Item 'D:\התוכנות שלי\JabRef Portable' 'D:\' -EA 0
+$jobs = foreach ($d in @(Get-ChildItem 'D:\התוכנות שלי' -Directory) + @(Get-Item 'D:\JabRef Portable' -EA 0)) {
+  if ($d.Name -like '*(2)') { while (Get-Process pc32 -EA 0) { Start-Sleep 1 } }   # the same program is still open
   $o = "$env:TEMP\v-$([guid]::NewGuid().ToString('N')).txt"
   $p = Start-Process "$($d.FullName)\Runtime\pc32.exe" "/verify 40 `"$o`"" -PassThru; $null = $p.Handle
   @{ n = $d.Name; o = $o; p = $p }; Start-Sleep 6; Shot "other-$k"; $k++; if (@(Get-Process pc32 -EA 0).Count -ge 3) { $null = $p.WaitForExit(70000) }

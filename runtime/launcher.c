@@ -247,7 +247,7 @@ static void take(PCW *c, WCHAR *o, int cap) { PCW s = *c, e = skip_arg(s); int n
 
 static int run(void) {
     PCW args = skip_arg(GetCommandLineW()); WCHAR verb[40], a[CAP], exe[CAP], dir[CAP], extra[CAP]; WCHAR *cmd; PROCESS_INFORMATION pi; int level, i, cap; DWORD e, code = 0; PCW rest;
-    HANDLE mx; BOOL vf = FALSE; int secs = 0; WCHAR out[CAP];
+    HANDLE mx; DWORD t0; BOOL vf = FALSE; int secs = 0; WCHAR out[CAP];
     GetModuleFileNameW(NULL, g_self, CAP); scpy(g_root, g_self, CAP);
     for (i = slen(g_root); i && g_root[i] != '\\'; i--) ; g_root[i] = 0;
     if (!scmpi(sbase(g_root), L"Runtime")) for (; i && g_root[i] != '\\'; i--) g_root[i] = 0;
@@ -305,9 +305,14 @@ static int run(void) {
           fail(L"\x05D4\x05EA\x05D5\x05DB\x05E0\x05D4 \x05DC\x05D0 \x05D4\x05E6\x05DC\x05D9\x05D7\x05D4 \x05DC\x05E2\x05DC\x05D5\x05EA. \x05D0\x05DD \x05EA\x05D5\x05DB\x05E0\x05EA \x05D0\x05E0\x05D8\x05D9-\x05D5\x05D9\x05E8\x05D5\x05E1 \x05D7\x05E1\x05DE\x05D4 \x05D0\x05EA \x05EA\x05D9\x05E7\x05D9\x05D9\x05EA Runtime, \x05D9\x05E9 \x05DC\x05D4\x05D5\x05E1\x05D9\x05E3 \x05D0\x05D5\x05EA\x05D4 \x05DC\x05D7\x05E8\x05D9\x05D2\x05D9\x05DD.", L"The application could not be started. If an antivirus blocked the Runtime folder, add it to the exclusions.", m); }
         hive_close(); return 1;
     }
+    t0 = GetTickCount();
     if (vf) verify(out, secs, &pi); else { SetProcessWorkingSetSize(GetCurrentProcess(), (SIZE_T)-1, (SIZE_T)-1); wait_job(pi.hProcess); }
     GetExitCodeProcess(pi.hProcess, &code); hive_close(); CloseHandle(mx);
     if (!vf && code == PC_NOHIVE) fail(L"\x05DC\x05D0 \x05E0\x05D9\x05EA\x05DF \x05DC\x05D8\x05E2\x05D5\x05DF \x05D0\x05EA \x05E7\x05D5\x05D1\x05E5 \x05D4\x05D4\x05D2\x05D3\x05E8\x05D5\x05EA Data\\registry.dat.", L"The settings file Data\\registry.dat cannot be loaded.", NULL);
+    else if (!vf && code && GetTickCount() - t0 < 4000) {      /* older programs cannot read a folder name outside the system language */
+        BOOL lost = FALSE; WideCharToMultiByte(CP_ACP, WC_NO_BEST_FIT_CHARS, g_root, -1, NULL, 0, NULL, &lost);
+        if (lost) fail(L"\x05D4\x05EA\x05D5\x05DB\x05E0\x05D4 \x05E0\x05E1\x05D2\x05E8\x05D4 \x05DE\x05D9\x05D3. \x05D9\x05D9\x05EA\x05DB\x05DF \x05E9\x05D4\x05D9\x05D0 \x05D0\x05D9\x05E0\x05D4 \x05DE\x05D6\x05D4\x05D4 \x05D0\x05EA \x05D4\x05D0\x05D5\x05EA\x05D9\x05D5\x05EA \x05E9\x05D1\x05E9\x05DD \x05D4\x05EA\x05D9\x05E7\x05D9\x05D9\x05D4. \x05DE\x05D5\x05DE\x05DC\x05E5 \x05DC\x05D4\x05E2\x05D1\x05D9\x05E8 \x05D0\x05EA \x05D4\x05EA\x05D9\x05E7\x05D9\x05D9\x05D4 \x05D4\x05E0\x05D9\x05D9\x05D3\x05EA \x05DC\x05DE\x05E7\x05D5\x05DD \x05E9\x05E9\x05DE\x05D5 \x05D1\x05D0\x05E0\x05D2\x05DC\x05D9\x05EA, \x05D5\x05DC\x05E0\x05E1\x05D5\x05EA \x05E9\x05D5\x05D1.", L"The program closed at once. It may not understand the letters in the folder name. Move the portable folder to a place with an English name and try again.", g_root);
+    }
     { WCHAR m[CAP]; HANDLE o; scpy(m, sbase(g_temp), CAP); o = OpenMutexW(SYNCHRONIZE, FALSE, m);      /* the last instance cleans up */
       if (o) CloseHandle(o); else { fonts(FALSE); rmtree(g_temp); } }
     return 0;

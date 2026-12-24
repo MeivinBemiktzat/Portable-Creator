@@ -10,6 +10,9 @@ $all = @{
   net  = @(@('handbrake.exe', "$gh/HandBrake/HandBrake/releases/download/1.8.2/HandBrake-1.8.2-x86_64-Win_GUI.exe"), @('sharex.exe', "$gh/ShareX/ShareX/releases/download/v16.1.0/ShareX-16.1.0-setup.exe"))
   more1 = @(@('atom.exe', "$gh/atom/atom/releases/download/v1.60.0/AtomSetup-x64.exe"), @('jabref.msi', "$gh/JabRef/jabref/releases/download/v5.15/JabRef-5.15.msi"))
   more2 = @(@('greenshot.exe', "$gh/greenshot/greenshot/releases/download/Greenshot-RELEASE-1.2.10.6/Greenshot-INSTALLER-1.2.10.6-RELEASE.exe"), @('nnext.exe', "$gh/dail8859/NotepadNext/releases/download/v0.9/NotepadNext-v0.9-Installer.exe"))
+  more4 = @(@('python.exe', 'https://www.python.org/ftp/python/3.12.7/python-3.12.7-amd64.exe'), @('vlc.exe', 'https://download.videolan.org/pub/videolan/vlc/3.0.21/win64/vlc-3.0.21-win64.exe'))
+  more5 = @(@('vscode.exe', 'https://update.code.visualstudio.com/1.95.3/win32-x64-user/stable'), @('libre.msi', 'https://downloadarchive.documentfoundation.org/libreoffice/old/24.8.3.2/win/x86_64/LibreOffice_24.8.3.2_Win_x86-64.msi'))
+  more6 = @(@('firefox.exe', 'https://ftp.mozilla.org/pub/firefox/releases/128.5.0esr/win64/en-US/Firefox%20Setup%20128.5.0esr.exe'), @('gimp.exe', 'https://download.gimp.org/gimp/v2.10/windows/gimp-2.10.38-setup.exe'))
   more3 = @(@('obsidian.exe', "$gh/obsidianmd/obsidian-releases/releases/download/v1.7.7/Obsidian-1.7.7.exe"), @('pwsh.msi', "$gh/PowerShell/PowerShell/releases/download/v7.4.6/PowerShell-7.4.6-win-x64.msi"))
 }
 function Snap { @(Get-ChildItem 'C:\', 'C:\Program Files', 'C:\Program Files (x86)', $env:APPDATA, $env:LOCALAPPDATA, "$env:LOCALAPPDATA\CrashDumps", $env:ProgramData -EA 0 | % FullName) + @(Get-ChildItem HKCU:\Software, HKLM:\Software, HKLM:\Software\WOW6432Node -Name -EA 0) }

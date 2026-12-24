@@ -40,6 +40,8 @@ pub fn note(he: bool, n: &Note) -> String {
         "hung" => p("חלון התוכנה נפתח אבל לא הגיב.", "The program's window opened but did not respond."),
         "error-dialog" => p("התוכנה הציגה הודעת שגיאה: {}", "The program showed an error: {}"),
         "crashed" => p("התוכנה קרסה מיד אחרי ההפעלה ({}).", "The program crashed right after starting ({})."),
+        "closed-itself" => p("התוכנה נסגרה מיד ובלי שגיאה. בדרך כלל זה קורה כשהיא כבר פתוחה במחשב. סגרו אותה, גם ליד השעון, ונסו שוב.", "The program closed at once without an error. This usually means that it is already open on this computer. Close it, also next to the clock, and try again."),
+        "path-letters" => p("התוכנה נסגרה מיד. ייתכן שהיא אינה מזהה את האותיות שבשם התיקייה. בחרו תיקיית יעד ששמה באנגלית ונסו שוב.", "The program closed at once. It may not understand the letters in the folder name. Choose a target folder with an English name and try again."),
         "no-launch" => p("התוכנה נסגרה בלי להציג חלון. ייתכן שהיא דורשת שירות, מנהל התקן או רישיון שקשור למחשב.", "The program closed without showing a window. It may need a service, a driver or a licence tied to the computer."),
         "driver" => p("ההתקנה כוללת מנהל התקן ({}). מנהל התקן אינו יכול להיות נייד, וכל יכולת שנשענת עליו לא תעבוד.", "The installer contains a driver ({}). Drivers cannot be portable; abilities that rely on it will not work."),
         "service" => p("שירות הרקע {} לא יפעל בגרסה הניידת.", "The background service {} will not run in the portable version."),

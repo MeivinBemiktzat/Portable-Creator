@@ -109,7 +109,7 @@ fn work(o: &Options, sink: &dyn Sink, r: &mut Report, before: &BTreeSet<String>)
         if console || sink.cancel().load(Relaxed) { break; }
     }
     if sink.cancel().load(Relaxed) { return no("cancelled", ""); }
-    if !ok { return Err(last); }
+    if !ok { if last.code == "no-launch" && !ansi(&root) { last.code = "path-letters".into(); } return Err(last); }
     if r.level < 3 { r.note("level", r.level.to_string()); }
 
     let names = captured_names(&root, &info.name);
@@ -342,6 +342,7 @@ pub fn judge(l: &[(String, String)], console: bool) -> Result<Option<Note>, Note
     if code >= 0x8000_0000 { return Err(n("crashed", &format!("0x{code:08X}"))); }
     if console { return Ok(Some(n("console", ""))); }
     if g("alive").is_some_and(|a| a != "0") { return Ok(Some(n("no-window", ""))); }
+    if g("exit") == Some("0") { return Err(n("closed-itself", "")); }
     Err(n("no-launch", g("exit").unwrap_or("")))
 }
 fn foreign(m: &str, root: &Path) -> bool { let m = m.trim_start_matches("\\??\\"); under(m, &env("SystemRoot")).is_none() && under(m, &root.to_string_lossy()).is_none() && !lc(m).contains(&lc(&format!("{}~", fname(root)))) && m.contains(":\\") }

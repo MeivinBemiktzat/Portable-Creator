@@ -117,3 +117,9 @@ pub fn os_version() -> String {
     Key::root(HKEY_LOCAL_MACHINE).open("SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion", KEY_WOW64_64KEY)
         .map(|k| format!("{} build {}", k.get_str("ProductName").unwrap_or_default(), k.get_str("CurrentBuild").unwrap_or_default())).unwrap_or_default()
 }
+
+/// Can programs that are not Unicode read this path on this computer?
+pub fn ansi(p: &Path) -> bool {
+    let s = wp(p); let mut lost = 0;
+    unsafe { windows_sys::Win32::Globalization::WideCharToMultiByte(0, 0x400 /* no best fit */, s.as_ptr(), -1, std::ptr::null_mut(), 0, std::ptr::null(), &mut lost) }; lost == 0
+}
