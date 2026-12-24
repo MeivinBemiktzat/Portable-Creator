@@ -1,0 +1,33 @@
+name: build-and-smoke-test
+on:
+  push:
+  workflow_dispatch:
+concurrency: { group: "${{ github.ref }}", cancel-in-progress: true }
+permissions: { contents: write }
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq gcc-mingw-w64
+      - run: ./build.sh
+      - uses: actions/upload-artifact@v4
+        with: { name: build, path: build/pc* }
+  smoke:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: build, path: build }
+      - run: tests/smoke.ps1
+        shell: pwsh
+      - name: publish log
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p /tmp/r && cp -r out-logs/* /tmp/r/ 2>/dev/null || true
+          git config user.name ci && git config user.email ci@users.noreply.github.com
+          git checkout --orphan ci-results && git rm -rfq --cached . && git add -f out-logs && git commit -qm "results for ${GITHUB_SHA}" && git push -qf origin ci-results

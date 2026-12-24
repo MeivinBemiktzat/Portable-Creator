@@ -1,0 +1,4 @@
+/build/
+/target/
+/app/target/
+*.o
