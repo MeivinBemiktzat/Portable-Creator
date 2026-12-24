@@ -8,6 +8,9 @@ $all = @{
   nsis = @(@('npp32.exe', "$gh/notepad-plus-plus/notepad-plus-plus/releases/download/v8.7/npp.8.7.Installer.exe"), @('npp64.exe', "$gh/notepad-plus-plus/notepad-plus-plus/releases/download/v8.7/npp.8.7.Installer.x64.exe"))
   msi  = @(@('7z.msi', "$gh/ip7z/7zip/releases/download/25.01/7z2501-x64.msi"), @('keepassxc.msi', "$gh/keepassxreboot/keepassxc/releases/download/2.7.9/KeePassXC-2.7.9-Win64.msi"))
   net  = @(@('handbrake.exe', "$gh/HandBrake/HandBrake/releases/download/1.8.2/HandBrake-1.8.2-x86_64-Win_GUI.exe"), @('sharex.exe', "$gh/ShareX/ShareX/releases/download/v16.1.0/ShareX-16.1.0-setup.exe"))
+  more1 = @(@('atom.exe', "$gh/atom/atom/releases/download/v1.60.0/AtomSetup-x64.exe"), @('jabref.msi', "$gh/JabRef/jabref/releases/download/v5.15/JabRef-5.15.msi"))
+  more2 = @(@('greenshot.exe', "$gh/greenshot/greenshot/releases/download/Greenshot-RELEASE-1.2.10.6/Greenshot-INSTALLER-1.2.10.6-RELEASE.exe"), @('nnext.exe', "$gh/dail8859/NotepadNext/releases/download/v0.9/NotepadNext-v0.9-Installer.exe"))
+  more3 = @(@('obsidian.exe', "$gh/obsidianmd/obsidian-releases/releases/download/v1.7.7/Obsidian-1.7.7.exe"), @('pwsh.msi', "$gh/PowerShell/PowerShell/releases/download/v7.4.6/PowerShell-7.4.6-win-x64.msi"))
 }
 function Snap { @(Get-ChildItem 'C:\', 'C:\Program Files', 'C:\Program Files (x86)', $env:APPDATA, $env:LOCALAPPDATA, "$env:LOCALAPPDATA\CrashDumps", $env:ProgramData -EA 0 | % FullName) + @(Get-ChildItem HKCU:\Software, HKLM:\Software, HKLM:\Software\WOW6432Node -Name -EA 0) }
 function Shot($name) {
@@ -33,6 +36,12 @@ if ($Set -eq 'nsis') {   # the finished launcher, started the way a person would
   if ($e) { $p = Start-Process $e.FullName -PassThru; Start-Sleep 6; Shot 'launcher'; Get-Process notepad* -EA 0 | % { $_.CloseMainWindow() } | Out-Null; $done = $p.WaitForExit(20000); "launcher ended with the program: $done" | Set-Content out-logs\launcher.txt }
   $p = Start-Process $exe C:\t\npp64.exe -PassThru; Start-Sleep 4; Shot 'window'; $p.CloseMainWindow() | Out-Null
 }
+foreach ($d in Get-ChildItem C:\t\out -Directory) {   # settings kept in the private registry
+  $null = reg load HKU\PCT "$($d.FullName)\Data\registry.dat" 2>&1
+  "$($d.Name): " + ((Get-ChildItem Registry::HKU\PCT\HKCU\Software, Registry::HKU\PCT\HKLM\Software -Name -EA 0) -join ', ') | Add-Content out-logs\registry-$Set.log
+  [gc]::Collect(); $null = reg unload HKU\PCT 2>&1
+}
+if (Get-ChildItem C:\t\out) { tar -a -cf C:\t\out.zip -C C:\t\out . }
 $dmp = Get-ChildItem "$env:LOCALAPPDATA\CrashDumps\*.dmp" -EA 0
 $cdb = 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x86\cdb.exe'
 foreach ($d in $dmp) { "== $($d.Name)" | Add-Content out-logs\crash-$Set.log; if (Test-Path $cdb) { & $cdb -z $d.FullName -c '.lastevent;r;kb 40;lm;q' 2>&1 | Out-String | Add-Content out-logs\crash-$Set.log } else { 'no debugger' | Add-Content out-logs\crash-$Set.log } }

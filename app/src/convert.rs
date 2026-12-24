@@ -55,6 +55,8 @@ fn work(o: &Options, sink: &dyn Sink, r: &mut Report) -> R<()> {
         if let Err(e) = msi::apply(&o.installer, &root, &[], &|p, f| { sink.step(Step::Capture, p as i32, f); !c.load(Relaxed) }) { return if e == "cancel" { no("cancelled", "") } else { no("msi", e) }; }
     } else {
         let mut code = capture(o, &root, if shown { "" } else { info.kind.silent().unwrap() }, shown, sink)?;
+        // NsisMultiUser refuses a silent start until it is told for whom to install
+        if !shown && code == "666660" { reset(&root); code = capture(o, &root, "/S /allusers", false, sink)?; }
         if !shown && programs(&root).is_empty() { shown = true; reset(&root); code = capture(o, &root, "", true, sink)?; }  // silent mode was not accepted
         if programs(&root).is_empty() { sample(&root, r); return no("nothing-installed", code); }
     }

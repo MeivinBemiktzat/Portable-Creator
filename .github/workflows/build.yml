@@ -19,7 +19,7 @@ jobs:
     needs: build
     runs-on: windows-latest
     timeout-minutes: 10
-    strategy: { fail-fast: false, matrix: { set: [inno, nsis, msi, net] } }
+    strategy: { fail-fast: false, matrix: { set: "${{ fromJSON(contains(github.event.head_commit.message, '[full]') && '[\"inno\",\"nsis\",\"msi\",\"net\",\"more1\",\"more2\",\"more3\"]' || '[\"inno\",\"nsis\",\"msi\",\"net\"]') }}" } }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -29,8 +29,25 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "logs-${{ matrix.set }}", path: out-logs }
-  publish:
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "portable-${{ matrix.set }}", path: 'C:\t\out.zip', retention-days: 1, compression-level: 0, if-no-files-found: ignore }
+  other-computer:            # the finished folders are started on a different machine with a different Windows
     needs: smoke
+    if: always()
+    runs-on: windows-2022
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { pattern: portable-*, path: zips }
+      - run: tests/other.ps1
+        shell: pwsh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: logs-other, path: out-logs }
+  publish:
+    needs: [smoke, other-computer]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 3
