@@ -49,6 +49,12 @@ static void add(PCW prefix, PCW kind, PCW target) {
         scat(g_map, s, g_mapcap); scat(g_map, L"\t", g_mapcap); scat(g_map, kind, g_mapcap); scat(g_map, L"\t", g_mapcap); scat(g_map, target, g_mapcap); scat(g_map, L"\n", g_mapcap);
     }
 }
+static void add_drive(PCW d, PCW kind, PCW folder) {                    /* "D:" is too short for add() */
+    WCHAR t[CAP]; UINT ty; WCHAR r[4]; r[0] = d[0]; r[1] = ':'; r[2] = '\\'; r[3] = 0; ty = GetDriveTypeW(r);
+    if (ty != DRIVE_FIXED && ty != DRIVE_REMOVABLE) return;
+    scpy(t, g_root, CAP); scat(t, L"\\Files\\", CAP); scat(t, folder, CAP);
+    scat(g_map, d, g_mapcap); scat(g_map, L"\t", g_mapcap); scat(g_map, kind, g_mapcap); scat(g_map, L"\t", g_mapcap); scat(g_map, t, g_mapcap); scat(g_map, L"\n", g_mapcap);
+}
 static void addf(PCW base, PCW sub, PCW kind, PCW folder) {
     WCHAR p[CAP], t[CAP]; if (!base) return;
     scpy(p, base, CAP); scat(p, sub, CAP); scpy(t, g_root, CAP); scat(t, L"\\Files\\", CAP); scat(t, folder, CAP); add(p, kind, t);
@@ -84,6 +90,8 @@ static void setup_env(PCW mode, int level) {
     if (b[0] && (!prof || scmpi(b, prof))) { profile_map(b, TRUE); }
     addf(pub, L"", L"o", L"Public");
     if (sd) { scat(sd, L"", 4); addf(sd, L"", cap ? L"o" : L"r", L"Drive_C"); if (scmpi(sd, L"C:")) addf(L"C:", L"", cap ? L"x" : L"r", L"Drive_C"); }
+    { WCHAR d[3] = L"D:", f[12]; DWORD m = GetLogicalDrives(); int k;     /* other drives */
+      for (k = 2; k < 26; k++) if ((m >> k) & 1) { d[0] = 'A' + k; if (!scmpi(d, L"C:") || (sd && !scmpi(d, sd))) continue; scpy(f, L"Drive_", 12); f[6] = d[0]; f[7] = 0; add_drive(d, cap ? L"o" : L"r", f); } }
     SetEnvironmentVariableW(L"PC_MAP", g_map);
     SetEnvironmentVariableW(L"PC_ROOT", g_root); SetEnvironmentVariableW(L"PC_MODE", mode);
     n[0] = '0' + level; SetEnvironmentVariableW(L"PC_LEVEL", n);
@@ -202,10 +210,14 @@ static void find_windows(FIND *f) {
 }
 static BOOL CALLBACK child_text(HWND h, LPARAM lp) { WCHAR t[300]; if (GetWindowTextW(h, t, 300) > 3) { scat((WCHAR *)lp, t, 900); scat((WCHAR *)lp, L" / ", 900); } return TRUE; }
 static void verify(PCW out, int secs, PROCESS_INFORMATION *pi) {
-    DWORD t0 = GetTickCount(), seen = 0, code = STILL_ACTIVE; FIND f; WCHAR b[1000], n[12]; HWND w = NULL; BOOL hung = FALSE;
+    DWORD t0 = GetTickCount(), seen = 0, code = STILL_ACTIVE; FIND f; WCHAR b[1000], n[12]; HWND w = NULL, prev = NULL; BOOL hung = FALSE;
     while (GetTickCount() - t0 < (DWORD)secs * 1000) {
         Sleep(250); find_windows(&f);
-        if (f.best && f.area > 2500) { if (!seen) seen = GetTickCount(); w = f.best; if (GetTickCount() - seen > 5000) break; } else seen = 0;
+        if (f.best && f.area > 2500) {
+            if (!seen || f.best != prev) { seen = GetTickCount(); prev = f.best; }
+            w = f.best;                                                  /* a window without a caption may be a splash screen: wait longer */
+            if (GetTickCount() - seen > ((GetWindowLongW(w, GWL_STYLE) & WS_CAPTION) == WS_CAPTION ? 5000u : 14000u)) break;
+        } else seen = 0;
         if (!job_count()) break;
     }
     GetExitCodeProcess(pi->hProcess, &code);
@@ -249,6 +261,7 @@ static int run(void) {
     if (!scmpi(verb, L"/capture")) {
         setup_env(L"capture", 3); SetEnvironmentVariableW(L"__COMPAT_LAYER", L"RunAsInvoker"); make_job(TRUE);
         if (!hive_load()) return 90;
+        { PCW q = rest; take(&q, exe, CAP); for (i = slen(exe); i && exe[i] != '\\'; i--) ; exe[i] = 0; if (i) SetEnvironmentVariableW(L"PC_SRC", exe); }
         cmd = sdup(rest);
         if (!spawn(NULL, cmd, NULL, TRUE, TRUE, &pi)) { e = GetLastError(); utoa10(e, verb); log_event(g_log, L"start-failed", verb); return 91; }
         WaitForSingleObject(pi.hProcess, INFINITE); GetExitCodeProcess(pi.hProcess, &code); utoa10(code, verb); log_event(g_log, L"installer-exit", verb);

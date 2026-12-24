@@ -25,5 +25,5 @@ pub fn parse(b: &[u8]) -> Option<Pe> {
 
 /// Runtime libraries that are not part of Windows; same list as is_redist() in runtime/hook.c.
 pub fn is_redist(n: &str) -> bool {
-    ["msvcp1", "vcruntime1", "concrt1", "vcomp1", "vccorlib1", "mfc1", "msvcr1", "atl1", "vcamp1", "d3dx9_", "d3dx10_", "d3dx11_", "xinput1_1", "xinput1_2", "xinput1_3", "xaudio2_7", "openal32", "d3dcompiler_43", "msvcr7", "msvcp7"].iter().any(|p| n.starts_with(p))
+    !n.contains("_clr0400") && ["msvcp1", "vcruntime1", "concrt1", "vcomp1", "vccorlib1", "mfc1", "msvcr1", "atl1", "vcamp1", "d3dx9_", "d3dx10_", "d3dx11_", "xinput1_1", "xinput1_2", "xinput1_3", "xaudio2_7", "openal32", "d3dcompiler_43", "msvcr7", "msvcp7"].iter().any(|p| n.starts_with(p))
 }

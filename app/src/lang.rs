@@ -17,7 +17,8 @@ pub fn status(he: bool, s: Status) -> (&'static str, &'static str) {
 pub fn severity(n: &Note, failed: bool) -> u8 { if limits(&n.code) || n.code == "clean-failed" { 1 } else if failed && !["assoc", "shell-ext", "added-dll", "added-net", "update-service", "msi-actions", "reboot", "no-icon"].contains(&n.code.as_str()) { 2 } else { 0 } }
 
 pub fn note(he: bool, n: &Note) -> String {
-    let a = n.arg.as_str(); let p = |h: &str, e: &str| (if he { h } else { e }).replace("{}", a);
+    let a = n.arg.as_str(); let mark = if he && !a.is_empty() { format!("\u{200E}{a}\u{200E}") } else { a.into() }; // keeps "C++" and paths in order inside Hebrew
+    let p = |h: &str, e: &str| (if he { h } else { e }).replace("{}", &mark);
     match n.code.as_str() {
         "not-installer" => p("הקובץ אינו קובץ התקנה של Windows (EXE או MSI), או שהוא פגום.", "The file is not a Windows installer (EXE or MSI), or it is damaged."),
         "unreadable" => p("אי אפשר לקרוא את הקובץ: {}", "The file cannot be read: {}"),

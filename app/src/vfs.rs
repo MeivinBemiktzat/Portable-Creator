@@ -19,5 +19,6 @@ impl Vfs {
     /// C:\Program Files\X -> <root>\Files\ProgramFiles\X
     pub fn inside(&self, p: &str) -> Option<PathBuf> {
         self.map.iter().find_map(|(b, t)| under(p, b).map(|r| self.root.join("Files").join(format!("{t}{r}"))))
+            .or_else(|| (p.get(1..3) == Some(":\\")).then(|| self.root.join("Files").join(format!("Drive_{}{}", p[..1].to_uppercase(), &p[2..]))))
     }
 }

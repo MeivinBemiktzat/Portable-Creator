@@ -76,7 +76,7 @@ impl Pen<'_> {
         unsafe {
             let f = CreateFontW(-self.u.dpi * size / 96, 0, 0, 0, if bold { 600 } else { 400 }, 0, 0, 0, DEFAULT_CHARSET as u32, 0, 0, CLEARTYPE_QUALITY as u32, 0, w(if bold { "Segoe UI Semibold" } else { "Segoe UI" }).as_ptr());
             let old = SelectObject(self.dc, f as _); SetBkMode(self.dc, TRANSPARENT as i32); SetTextColor(self.dc, (c & 0xFF) << 16 | (c & 0xFF00) | c >> 16);
-            let mut r = r; let t = w(t); let h = DrawTextW(self.dc, t.as_ptr(), -1, &mut r, flags | DT_NOPREFIX | if self.u.he { DT_RTLREADING } else { 0 });
+            let mut r = r; let t = w(t); let h = DrawTextW(self.dc, t.as_ptr(), -1, &mut r, flags | DT_NOPREFIX | if t.iter().any(|c| (0x590..0x600).contains(c)) { DT_RTLREADING } else { 0 });
             SelectObject(self.dc, old); DeleteObject(f as _); if flags & DT_CALCRECT != 0 && flags & DT_WORDBREAK == 0 { r.right - r.left } else { h }
         }
     }
@@ -96,8 +96,6 @@ impl Pen<'_> {
         match s { Status::Clean | Status::Verified => self.strokes(cx, cy, k, ink, 4. * k, &[&[(-11., 1.), (-3., 9.), (12., -8.)]]), Status::Partial => self.strokes(cx, cy, k, ink, 4.5 * k, &[&[(0., -13.), (0., 3.)], &[(0., 12.), (0., 12.5)]]), _ => self.strokes(cx, cy, k, ink, 4. * k, &[&[(-8., -8.), (8., 8.)], &[(8., -8.), (-8., 8.)]]) }
     }
 }
-/// Isolates a path or file name so that it keeps its order inside Hebrew text.
-fn ltr(s: &str) -> String { format!("\u{202A}{s}\u{202C}") }
 fn mb(n: u64) -> String { if n >= 1 << 30 { format!("{:.1} GB", n as f64 / (1u64 << 30) as f64) } else { format!("{:.1} MB", n as f64 / 1048576.) } }
 
 fn paint(p: &mut Pen) {
@@ -109,7 +107,7 @@ fn paint(p: &mut Pen) {
 }
 fn dest(p: &mut Pen, y: i32) {
     let c = p.c; p.line(l!(p.u, "התיקייה הניידת תיווצר כאן", "The portable folder will be created in"), 56, y, 400, 20, 13, false, c.sub);
-    let t = l!(p.u, "שינוי", "Change"); let wd = p.width(t, 15, true) + 20; let path = ltr(&p.u.out.display().to_string());
+    let t = l!(p.u, "שינוי", "Change"); let wd = p.width(t, 15, true) + 20; let path = p.u.out.display().to_string();
     p.text(&path, p.r(56, y + 20, W - 130 - wd, 24), 15, false, c.text, p.start() | DT_VCENTER | DT_SINGLELINE | DT_PATH_ELLIPSIS); p.button(Id::Out, t, W - 46 - wd, y + 8, 2);
 }
 fn home(p: &mut Pen) {
@@ -166,7 +164,7 @@ fn result(p: &mut Pen) {
     p.symbol(r.status, 84, 136, 26); p.line(t, 126, 108, W - 182, 30, 21, true, c.text); p.line(s, 126, 138, W - 182, 22, 14, false, c.sub);
     let mut y = 180;
     if !failed {
-        let name = if r.version.is_empty() { r.name.clone() } else { format!("{} {}", r.name, r.version) }; p.line(&format!("{}  ·  {}", ltr(&name), mb(r.size)), 56, y, W - 112, 22, 14, true, c.text); y += 30;
+        let name = if r.version.is_empty() { r.name.clone() } else { format!("{} {}", r.name, r.version) }; p.line(&format!("{}  ·  {}", name, mb(r.size)), 56, y, W - 112, 22, 14, true, c.text); y += 30;
         p.line(l!(p.u, "בדיקת הפעלה", "Launch test"), 56, y, 170, 24, 14, false, c.sub);
         p.line(if p.u.cleaning { l!(p.u, "בודק ב-Windows נקי. זה עשוי לקחת כמה דקות…", "Checking on a clean Windows. This can take a few minutes…") } else { match r.status { Status::Clean => l!(p.u, "עברה, גם ב-Windows נקי", "Passed, also on a clean Windows"), _ => l!(p.u, "עברה במחשב הזה", "Passed on this computer") } }, 200, y, W - 256, 24, 14, true, c.text); y += 30;
         p.line(l!(p.u, "כל היכולות עובדות", "All features work"), 56, y, 170, 24, 14, false, c.sub);

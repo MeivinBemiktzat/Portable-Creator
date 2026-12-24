@@ -56,17 +56,18 @@ fn work(o: &Options, sink: &dyn Sink, r: &mut Report) -> R<()> {
     } else {
         let mut code = capture(o, &root, if shown { "" } else { info.kind.silent().unwrap() }, shown, sink)?;
         if !shown && programs(&root).is_empty() { shown = true; reset(&root); code = capture(o, &root, "", true, sink)?; }  // silent mode was not accepted
-        if programs(&root).is_empty() { return no("nothing-installed", code); }
+        if programs(&root).is_empty() { sample(&root, r); return no("nothing-installed", code); }
     }
     let _ = shown;
 
     sink.step(Step::Assemble, -1, "");
     if sink.cancel().load(Relaxed) { return no("cancelled", ""); }
     let events = log_lines(&root.join("Data\\capture.log")); tidy(&root);
-    let mut list = programs(&root); if list.is_empty() { return no("nothing-installed", ""); }
+    let mut list = programs(&root); if list.is_empty() { sample(&root, r); return no("nothing-installed", ""); }
     let shorts = shortcuts(&root); rank(&mut list, &shorts, &info.name);
     let main = list[0].clone(); let rel = main.path.strip_prefix(&root).unwrap().to_string_lossy().into_owned();
     r.exe = rel.clone();
+    if r.version.is_empty() { r.version = version(&main.path).version.replace(", ", ".").replace(',', "."); }
     ini_set(&ini, "App", "Exe", &rel); ini_set(&ini, "App", "Args", &main.args); ini_set(&ini, "App", "Level", "3");
     if let Some(d) = Vfs::new(&root).inside(&main.dir).filter(|d| !main.dir.is_empty() && d.is_dir()) { ini_set(&ini, "App", "Dir", &d.strip_prefix(&root).unwrap().to_string_lossy()); }
     own_keys(&root); dependencies(&root, &main.path, r); mechanisms(&root, &events, r);
@@ -104,7 +105,7 @@ fn work(o: &Options, sink: &dyn Sink, r: &mut Report) -> R<()> {
         if names.contains(&leaf) { r.note("leak", x.clone()); }
     }
     let host: BTreeSet<String> = log_lines(&root.join("Data\\verify.log")).into_iter().filter(|(k, v)| k == "module" && foreign(v, &root)).map(|(_, v)| v).collect();
-    for m in host { let l = lc(&m); if l.contains("\\common files\\") || l.contains("\\dotnet\\") { r.note("host-module", m); } else { r.log.push(format!("module of this computer: {m}")); } }
+    for m in host { let l = lc(&m); if let Some(i) = l.find("\\dotnet\\") { r.note("host-module", &m[..i + 7]); } else if l.contains("\\common files\\") { r.note("host-module", m); } else { r.log.push(format!("module of this computer: {m}")); } }
     collect_log(r); std::fs::remove_file(root.join("Data\\verify.log")).ok(); std::fs::remove_file(root.join("Data\\capture.log")).ok(); std::fs::remove_file(msi::shortcuts_file(&root)).ok();
     let files = walk(&root); r.files = files.len(); r.size = files.iter().filter_map(|f| f.metadata().ok()).map(|m| m.len()).sum();
     r.status = if r.notes.iter().any(|n| limits(&n.code)) { Status::Partial } else { Status::Verified };
@@ -118,6 +119,8 @@ fn collect_log(r: &mut Report) {
     for f in ["capture.log", "verify.log"] { for (k, v) in log_lines(&r.root.join("Data").join(f)) { if k != "module" { *m.entry(format!("{}: {k} {v}", &f[..f.len() - 4])).or_default() += 1; } } }
     for (k, n) in m.into_iter().take(150) { r.log.push(if n > 1 { format!("{k} (x{n})") } else { k }); }
 }
+/// What was captured, for the report of a failed conversion.
+fn sample(root: &Path, r: &mut Report) { let f = walk(root); r.log.push(format!("files: {}", f.len())); for x in f.iter().filter(|x| !x.starts_with(root.join("Runtime"))).take(40) { r.log.push(format!("file {}", x.strip_prefix(root).unwrap().display())); } }
 fn reset(root: &Path) { remove(&root.join("Files")); remove(&root.join("Data")); for d in ["Files", "Data"] { std::fs::create_dir_all(root.join(d)).ok(); } }
 
 /* ------------------------------------------------------------- capture */
@@ -248,8 +251,10 @@ fn dependencies(root: &Path, main: &Path, r: &mut Report) {
     }
     if clr2 { r.note("net35", ""); }
     // modern .NET: the shared framework travels with the program
-    for c in net.iter().filter(|c| c.starts_with(&home)) {
-        let t = std::fs::read_to_string(c).unwrap_or_default(); if t.contains("includedFrameworks") { continue; }
+    let mut confs: Vec<String> = net.iter().filter(|c| c.starts_with(&home)).filter_map(|c| std::fs::read_to_string(c).ok()).collect();
+    if confs.is_empty() { confs.extend(bundled_config(main)); }
+    for t in &confs {
+        if t.contains("includedFrameworks") { continue; }
         let x64 = pe::read(main).map(|p| p.x64).unwrap_or(true); let pf = if x64 { std::env::var("ProgramW6432").unwrap_or(env("ProgramFiles")) } else { std::env::var("ProgramFiles(x86)").unwrap_or(env("ProgramFiles")) };
         let dst = root.join(if x64 || !is64() { "Files\\ProgramFiles\\dotnet" } else { "Files\\ProgramFilesX86\\dotnet" }); let host = PathBuf::from(format!("{pf}\\dotnet"));
         let mut fw: Vec<(String, String)> = vec![]; let mut rest = t.as_str();
@@ -261,6 +266,12 @@ fn dependencies(root: &Path, main: &Path, r: &mut Report) {
             match pick(&host) { Some(x) => { copy_dir(&host.join("host"), &dst.join("host")); if copy_dir(&host.join("shared").join(&n).join(&x), &dst.join("shared").join(&n).join(&x)) { r.note("added-net", format!("{n} {x}")); } else { r.note("net-missing", format!("{n} {v}")); } } None => r.note("net-missing", format!("{n} {v}")) }
         }
     }
+}
+/// Single-file .NET programs carry their runtimeconfig.json inside the executable.
+fn bundled_config(exe: &Path) -> Option<String> {
+    let b = std::fs::read(exe).ok()?; let k = b"\"runtimeOptions\""; let i = b.windows(k.len()).position(|x| x[0] == b'"' && x == k)?;
+    let (mut depth, mut end) = (0i32, i); for (j, c) in b[i..].iter().enumerate().take(20000) { if *c == b'{' { depth += 1 } else if *c == b'}' { depth -= 1; if depth == 0 { end = i + j + 1; break; } } }
+    Some(String::from_utf8_lossy(&b[i..end]).into_owned())
 }
 fn copy_dir(a: &Path, b: &Path) -> bool { let f = walk(a); !f.is_empty() && f.iter().all(|x| { let t = b.join(x.strip_prefix(a).unwrap()); std::fs::create_dir_all(t.parent().unwrap()).is_ok() && std::fs::copy(x, t).is_ok() }) }
 /// Windows mechanisms that a folder cannot carry.
@@ -299,10 +310,11 @@ pub fn judge(l: &[(String, String)], console: bool) -> Result<Option<Note>, Note
     if let Some(e) = g("start-failed") { return Err(n("blocked", e)); }
     if g("hung").is_some() { return Err(n("hung", "")); }
     if g("class").is_some() {
+        let title = lc(g("window").unwrap_or("")); let words: Vec<&str> = title.split(|c: char| !c.is_alphanumeric()).collect();
+        if ["error", "exception", "שגיאה"].iter().any(|b| words.contains(b)) || title.contains("microsoft .net") { return Err(n("error-dialog", g("window").unwrap_or(""))); }
         let text = format!("{} {}", g("window").unwrap_or(""), g("dialog").unwrap_or("")); let t = lc(&text);
         const BAD: [&str; 20] = ["error", "failed", "failure", "not found", "missing", "cannot", "could not", "can't", "unable to", ".dll", "0xc0", "exception", "must install", "to run this application", "stopped working", "corrupt", "reinstall", "שגיאה", "נכשל", "לא נמצא"];
         if g("dialog").is_some() && BAD.iter().any(|b| t.contains(b)) { return Err(n("error-dialog", text.trim().trim_end_matches('/').trim())); }
-        if lc(g("window").unwrap_or("")).starts_with("microsoft .net") { return Err(n("error-dialog", g("window").unwrap_or(""))); }
         return if g("alive") == Some("0") { Err(n("crashed", g("exit").unwrap_or(""))) } else { Ok(None) };
     }
     let code: u32 = g("exit").and_then(|e| e.parse().ok()).unwrap_or(0);

@@ -52,7 +52,7 @@ typedef NTSTATUS (NTAPI *PNtClose)(HANDLE);
 typedef NTSTATUS (NTAPI *PRtlFormatCurrentUserKeyPath)(PUNICODE_STRING);
 static PNtQueryObject p_NtQueryObject; static PNtClose p_NtClose;
 
-static WCHAR *g_root, *g_ntroot, *g_log, *g_device, *g_msi, *g_dlldir;
+static WCHAR *g_root, *g_ntroot, *g_log, *g_device, *g_msi, *g_src, *g_dlldir;
 static int g_level, g_capture, g_verify, g_strict, g_wow;
 static DWORD g_tls = TLS_OUT_OF_INDEXES;
 static SRWLOCK g_lock = SRWLOCK_INIT;
@@ -60,7 +60,7 @@ static SRWLOCK g_lock = SRWLOCK_INIT;
 /* ------------------------------------------------------------------ files */
 
 typedef struct { WCHAR *prefix, *target; WCHAR kind; int len; } MAP;
-static MAP g_map[40]; static int g_nmap;
+static MAP g_map[96]; static int g_nmap;
 
 static void parse_map(WCHAR *s) {
     while (s && *s && g_nmap < 40) {
@@ -169,6 +169,7 @@ static int map_path(PCW dos, WCHAR *out) {
 static BOOL is_redist(PCW name) {
     static PCW const pre[] = { L"msvcp1", L"vcruntime1", L"concrt1", L"vcomp1", L"vccorlib1", L"mfc1", L"msvcr1", L"atl1", L"vcamp1", L"d3dx9_", L"d3dx10_", L"d3dx11_", L"xinput1_1", L"xinput1_2", L"xinput1_3", L"xaudio2_7", L"openal32", L"d3dcompiler_43", L"msvcr7", L"msvcp7", NULL };
     int i;
+    if (sstri(name, L"_clr0400")) return FALSE;             /* private copies of the .NET Framework, part of Windows */
     for (i = 0; pre[i]; i++) if (!sncmpi(name, pre[i], slen(pre[i]))) return TRUE;
     return FALSE;
 }
@@ -180,6 +181,32 @@ static BOOL hidden(PCW dos) {
     r = dos + n;
     if (!(spfx(r, L"\\System32") || spfx(r, L"\\SysWOW64"))) return FALSE;
     return is_redist(sbase(dos));
+}
+
+static BOOL in_list(PCW s, int n, PCW const *l, BOOL prefix) {
+    int i;
+    for (i = 0; l[i]; i++) if (!sncmpi(s, l[i], slen(l[i])) && (prefix || slen(l[i]) == n)) return TRUE;
+    return FALSE;
+}
+/* Folders of programs installed on this computer. An installer must believe that the computer is clean
+ * (otherwise it upgrades, skips files or starts an old uninstaller), and a captured program must never
+ * pick up files of a copy that happens to be installed. v = path in the portable folder.
+ * 0 visible, 1 the hidden folder itself, 2 something below it */
+static int masked(PCW dos, PCW v) {
+    static PCW const roots[] = { L"ProgramFiles", L"ProgramFilesX86", L"ProgramData", L"AppData", L"LocalAppData", L"LocalLow", NULL };
+    static PCW const shared[] = { L"Microsoft", L"Windows", L"Common Files", L"Package", L"Temp", L"Internet Explorer", L"MSBuild", L"Reference Assemblies", L"ModifiableWindowsApps", L"USO", L"VMware", L"Oracle", NULL };
+    static PCW const host[] = { L"dotnet", L"Java", L"JavaSoft", NULL };
+    PCW r = v + slen(g_ntroot), t; int n, end; WCHAR b[MAXP]; BOOL has;
+    if (sncmpi(r, L"\\Files\\", 7)) return 0;
+    r += 7; for (n = 0; r[n] && r[n] != '\\'; n++) ;
+    if (!r[n] || !in_list(r, n, roots, FALSE)) return 0;
+    t = r + n + 1;
+    if (n == 12 && !sncmpi(r, L"LocalAppData\\Programs", 21) && (!r[21] || r[21] == '\\')) { if (!r[21]) return 0; t = r + 22; }
+    for (n = 0; t[n] && t[n] != '\\'; n++) ;
+    if (!n || in_list(t, n, shared, TRUE) || (g_src && spfx(dos, g_src))) return 0;
+    if (!g_capture && !g_strict) has = TRUE; else has = in_list(t, n, host, FALSE);
+    if (has) { end = (int)(t - v) + n; memcpy(b, v, end * 2); b[end] = 0; if (!nt_attr(b, NULL)) return 0; }
+    return t[n] ? 2 : 1;
 }
 
 /* directory handles whose listing must be merged with the overlay */
@@ -206,7 +233,7 @@ static BOOL copy_up(PCW real, PCW ov) {
 #define WRITE_BITS (FILE_WRITE_DATA | FILE_APPEND_DATA | FILE_WRITE_EA | FILE_WRITE_ATTRIBUTES | DELETE | WRITE_DAC | WRITE_OWNER | GENERIC_WRITE | GENERIC_ALL)
 
 static NTSTATUS file_open(PHANDLE h, ACCESS_MASK acc, POBJECT_ATTRIBUTES oa, PIO_STATUS_BLOCK io, PLARGE_INTEGER alloc, ULONG attrs, ULONG share, ULONG disp, ULONG opt, PVOID ea, ULONG ealen, BOOL viaopen) {
-    WCHAR p[MAXP], v[MAXP]; OBJECT_ATTRIBUTES noa; UNICODE_STRING nu; int kind; ULONG va = 0, ra = 0; BOOL ve, re; NTSTATUS st;
+    WCHAR p[MAXP], v[MAXP]; OBJECT_ATTRIBUTES noa; UNICODE_STRING nu; int kind; ULONG va = 0, ra = 0; BOOL ve, re; NTSTATUS st; int mask;
 #define PASS (viaopen ? o_NtOpenFile(h, acc, oa, io, share, opt) : o_NtCreateFile(h, acc, oa, io, alloc, attrs, share, disp, opt, ea, ealen))
     /* we report administrator rights without having them: an ACL for administrators would lock the installer out */
     if (g_capture && oa && oa->SecurityDescriptor) { noa = *oa; noa.SecurityDescriptor = NULL; return file_open(h, acc, &noa, io, alloc, attrs, share, disp, opt, ea, ealen, viaopen); }
@@ -220,7 +247,8 @@ static NTSTATUS file_open(PHANDLE h, ACCESS_MASK acc, POBJECT_ATTRIBUTES oa, PIO
 #define VIRT o_NtCreateFile(h, acc & ~ACCESS_SYSTEM_SECURITY, &noa, io, alloc, attrs, share, disp, opt, ea, ealen)
     if (kind == 2) { st = VIRT; if (OK(st)) dir_track(*h, NULL, NULL); return st; }
     ve = nt_attr(v, &va);
-    re = nt_attr(p, &ra);
+    mask = masked(p + 4, v);
+    re = !mask && nt_attr(p, &ra);
     if (ve && !((va & FILE_ATTRIBUTE_DIRECTORY) && re && !(acc & (WRITE_BITS & ~FILE_WRITE_ATTRIBUTES)))) {
         st = VIRT; if (OK(st)) dir_track(*h, NULL, NULL); return st;
     }
@@ -245,10 +273,11 @@ static NTSTATUS file_open(PHANDLE h, ACCESS_MASK acc, POBJECT_ATTRIBUTES oa, PIO
         return st;
     }
     if (disp == FILE_CREATE || disp == FILE_OPEN_IF || disp == FILE_OVERWRITE_IF || disp == FILE_SUPERSEDE) {
-        if (!parent_exists(v)) { if (!parent_exists(p)) return ST_PATH_NOT_FOUND; make_parents(v); }
+        if (!parent_exists(v)) { if (mask == 2 || !parent_exists(p)) return ST_PATH_NOT_FOUND; make_parents(v); }
         st = VIRT; if (OK(st)) dir_track(*h, NULL, NULL); return st;
     }
-    return parent_exists(v) ? ST_NOT_FOUND : PASS;
+    if (mask == 2) return parent_exists(v) ? ST_NOT_FOUND : ST_PATH_NOT_FOUND;
+    return (mask || parent_exists(v)) ? ST_NOT_FOUND : PASS;
 }
 static NTSTATUS NTAPI h_NtCreateFile(PHANDLE h, ACCESS_MASK a, POBJECT_ATTRIBUTES oa, PIO_STATUS_BLOCK io, PLARGE_INTEGER al, ULONG at, ULONG sh, ULONG d, ULONG o, PVOID ea, ULONG el) { return file_open(h, a, oa, io, al, at, sh, d, o, ea, el, FALSE); }
 static NTSTATUS NTAPI h_NtOpenFile(PHANDLE h, ACCESS_MASK a, POBJECT_ATTRIBUTES oa, PIO_STATUS_BLOCK io, ULONG sh, ULONG o) { return file_open(h, a, oa, io, NULL, 0, sh, FILE_OPEN, o, NULL, 0, TRUE); }
@@ -259,7 +288,7 @@ static int by_name(POBJECT_ATTRIBUTES oa, OBJECT_ATTRIBUTES *noa, UNICODE_STRING
     if (g_level < 3 || !oa_path(oa, p)) return -1;
     k = map_path(p + 4, v);
     if (k == 0) return hidden(p + 4) ? 0 : -1;
-    if (k == 1 && !nt_attr(v, NULL)) return hidden(p + 4) ? 0 : -1;
+    if (k == 1 && !nt_attr(v, NULL)) return (hidden(p + 4) || masked(p + 4, v)) ? 0 : -1;
     *noa = *oa; us(nu, v); noa->ObjectName = nu; noa->RootDirectory = NULL;
     return 1;
 }
@@ -436,8 +465,14 @@ static NTSTATUS priv_create(PHANDLE h, ACCESS_MASK a, PCW v, ULONG opts, PUNICOD
 }
 /* a vendor key the application owns never shows the values of this computer */
 static BOOL owned(PCW v) {
+    static PCW const shared[] = { L"Microsoft", L"Classes", L"Policies", L"RegisteredApplications", L"Clients", L"ODBC", L"Intel", L"NVIDIA Corporation", L"AMD", L"Khronos", L"JavaSoft", L"dotnet", L"Windows", L"OpenSSH", L"Wine", NULL };
     WCHAR k[200]; int i = 5, j; HANDLE h;
     if (sncmpi(v + 5, L"Software\\", 9)) return FALSE;
+    if (g_capture) {                                      /* installers see a computer without other programs */
+        for (j = 14; v[j] && v[j] != '\\'; j++) ;
+        if (!in_list(v + 14, j - 14, shared, FALSE)) return TRUE;
+        return !sncmpi(v + 14, L"Microsoft\\Windows\\CurrentVersion\\Uninstall\\", 43);
+    }
     scpy(k, L"Owned\\", 200); j = 6;
     for (i = 14; v[i] && v[i] != '\\' && j < 190; i++) k[j++] = v[i];
     k[j] = 0;
@@ -852,7 +887,7 @@ static void start(HMODULE self) {
     static PCW const mods[] = { L"kernelbase.dll", L"sechost.dll", L"user32.dll", L"shell32.dll", L"msi.dll", NULL };
     if (!(g_root = envdup(L"PC_ROOT"))) return;
     s = xalloc((slen(g_root) + 8) * 2); scpy(s, L"\\??\\", 5); scat(s, g_root, slen(g_root) + 8); g_ntroot = s;
-    g_log = envdup(L"PC_LOG"); g_device = envdup(L"PC_DEVICE"); g_msi = envdup(L"PC_MSI");
+    g_log = envdup(L"PC_LOG"); g_device = envdup(L"PC_DEVICE"); g_msi = envdup(L"PC_MSI"); g_src = envdup(L"PC_SRC");
     s = envdup(L"PC_MODE"); if (s) { g_capture = !scmpi(s, L"capture"); g_verify = !scmpi(s, L"verify"); g_strict = g_verify; xfree(s); }
     s = envdup(L"PC_LEVEL"); g_level = s ? s[0] - '0' : 3; xfree(s);
     parse_map(envdup(L"PC_MAP"));

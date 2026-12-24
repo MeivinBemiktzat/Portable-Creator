@@ -32,5 +32,8 @@ if ($Set -eq 'nsis') {   # the finished launcher, started the way a person would
   if ($e) { $p = Start-Process $e.FullName -PassThru; Start-Sleep 6; Shot 'launcher'; Get-Process notepad* -EA 0 | % { $_.CloseMainWindow() } | Out-Null; $done = $p.WaitForExit(20000); "launcher ended with the program: $done" | Set-Content out-logs\launcher.txt }
   $p = Start-Process $exe C:\t\npp64.exe -PassThru; Start-Sleep 4; Shot 'window'; $p.CloseMainWindow() | Out-Null
 }
+$dmp = Get-ChildItem "$env:LOCALAPPDATA\CrashDumps\*.dmp" -EA 0
+$cdb = 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x86\cdb.exe'
+foreach ($d in $dmp) { "== $($d.Name)" | Add-Content out-logs\crash-$Set.log; if (Test-Path $cdb) { & $cdb -z $d.FullName -c '.lastevent;r;kb 40;lm;q' 2>&1 | Out-String | Add-Content out-logs\crash-$Set.log } else { 'no debugger' | Add-Content out-logs\crash-$Set.log } }
 Get-Content out-logs\*.txt
 exit $bad

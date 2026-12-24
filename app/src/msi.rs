@@ -54,8 +54,8 @@ impl Engine {
         let mut n = 1024u32; let mut b = vec![0u16; 1024];
         (unsafe { MsiGetTargetPathW(self.h.0, w(dir).as_ptr(), b.as_mut_ptr(), &mut n) } == 0).then(|| s(&b))
     }
-    fn selected(&self, comp: &str) -> bool {
-        let (mut a, mut b) = (0, 0); unsafe { MsiGetComponentStateW(self.h.0, w(comp).as_ptr(), &mut a, &mut b) == 0 && b == INSTALLSTATE_LOCAL }
+    fn feature(&self, f: &str) -> bool {
+        let (mut a, mut b) = (0, 0); unsafe { MsiGetFeatureStateW(self.h.0, w(f).as_ptr(), &mut a, &mut b) == 0 && (b == INSTALLSTATE_LOCAL || b == INSTALLSTATE_SOURCE) }
     }
     fn fmt(&self, t: &str) -> String {
         if !t.contains(['[', '{']) { return t.into(); }
@@ -117,8 +117,13 @@ pub fn apply(pkg: &Path, root: &Path, props: &[(String, String)], progress: &dyn
 
     let comps = rows(db.0, "Component,Directory_,Attributes,KeyPath", "Component");
     let mut dir_of: HashMap<&str, &str> = HashMap::new(); let mut key_of: HashMap<&str, &str> = HashMap::new();
-    let all = !comps.iter().any(|c| en.selected(&c[0]));                 // costing unavailable: take everything
-    for c in &comps { key_of.insert(&c[0], &c[3]); if all || en.selected(&c[0]) { dir_of.insert(&c[0], &c[1]); } }
+    // A component is wanted when one of its features is installed and its condition holds. The state of the component
+    // itself is no guide: it is "nothing to do" whenever a newer copy of the file already exists on this computer.
+    let mut on: HashMap<String, bool> = HashMap::new(); let mut feat: HashMap<String, bool> = HashMap::new();
+    for r in rows(db.0, "Feature_,Component_", "FeatureComponents") { if en.feature(&r[0]) { feat.insert(r[1].clone(), true); } }
+    for r in rows(db.0, "Component,Condition", "Component") { on.insert(r[0].clone(), feat.contains_key(&r[0]) && en.cond(&r[1])); }
+    let all = !on.values().any(|v| *v);                                  // costing unavailable: take everything
+    for c in &comps { key_of.insert(&c[0], &c[3]); if all || on.get(&c[0]) == Some(&true) { dir_of.insert(&c[0], &c[1]); } }
     let mut paths: HashMap<String, Option<String>> = HashMap::new();
     let mut target = |d: &str| -> Option<String> { paths.entry(d.to_string()).or_insert_with(|| en.path(d)).clone() };
 

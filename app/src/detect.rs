@@ -36,7 +36,7 @@ pub fn detect(p: &Path) -> Result<Info, String> {
     let k = if has(&head, b"Inno Setup") || has(&head, &wide("Inno Setup")) || has(&head, b"rDlPtS") { Kind::Inno }
         else if has(&head, b"NullsoftInst") || has(&head, b"Nullsoft.NSIS") { Kind::Nsis }
         else if has(&head[..head.len().min(4096)], b".wixburn") { Kind::Burn }
-        else if has(&head, b"Squirrel") && (has(&head, &wide("SquirrelTemp")) || has(&head, &wide("Update.exe")) || has(&head, b"SquirrelTemp")) { Kind::Squirrel }
+        else if has(&head, &wide("Squirrel")) && has(&head, &wide("Update.exe")) { Kind::Squirrel }
         else if has(&tail, b"ADVINSTSFX") || has(&head, &wide("Advanced Installer")) { Kind::Advanced }
         else if has(&head, &wide("InstallShield")) || has(&head, b"InstallShield") { Kind::InstallShield }
         else if has(&head, b"WiseMain") || has(&head, b"Wise Installation") { Kind::Wise }
@@ -52,7 +52,7 @@ pub fn detect(p: &Path) -> Result<Info, String> {
     let name = clean_name(if v.product.is_empty() { if v.description.is_empty() { &stem } else { &v.description } } else { &v.product }, &stem);
     let e = u32::from_le_bytes(head.get(0x3c..0x40).and_then(|b| b.try_into().ok()).unwrap_or([0; 4])) as usize;
     let needs64 = head.get(e + 4..e + 6) == Some(&[0x64, 0x86]);
-    Ok(Info { kind: k, name, version: v.version, company: v.company, size, needs64 })
+    Ok(Info { kind: k, name, version: v.version.replace(", ", ".").replace(',', "."), company: v.company, size, needs64 })
 }
 
 /// "Foo 1.2 Setup" -> "Foo"
