@@ -30,6 +30,7 @@ pub fn note(he: bool, n: &Note) -> String {
         "long-path" => p("נתיב תיקיית היעד ארוך מדי. בחרו תיקייה קרובה יותר לתחילת הכונן.", "The destination path is too long. Choose a folder closer to the root of the drive."),
         "write" => p("אי אפשר לכתוב לתיקיית היעד. {}", "The destination folder cannot be written. {}"),
         "msi" => p("חבילת ה-MSI לא נפרשה: {}", "The MSI package could not be applied: {}"),
+        "installer-exit" => p("ההתקנה הסתיימה עם קוד שגיאה {}, וייתכן שחלק מהרכיבים חסרים.", "The installer ended with error code {}. Some components may be missing."),
         "msi-error" => p("אחת מחבילות ה-MSI שבתוך ההתקנה לא נפרשה: {}", "An MSI package inside the installer could not be applied: {}"),
         "nothing-installed" => p("ההתקנה הסתיימה בלי להתקין תוכנה (קוד {}). ייתכן שהיא בוטלה, שהיא דורשת אינטרנט, או שהיא מזהה סביבה מבודדת.", "The installer ended without installing a program (code {}). It may have been cancelled, need the internet, or detect the isolated environment."),
         "blocked" => p("Windows או תוכנת אנטי-וירוס חסמו את ההפעלה ({}).", "Windows or an antivirus blocked the start ({})."),

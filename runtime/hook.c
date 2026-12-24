@@ -53,6 +53,7 @@ typedef NTSTATUS (NTAPI *PRtlFormatCurrentUserKeyPath)(PUNICODE_STRING);
 static PNtQueryObject p_NtQueryObject; static PNtClose p_NtClose;
 
 static WCHAR *g_root, *g_ntroot, *g_log, *g_device, *g_msi, *g_src, *g_dlldir;
+static WCHAR *g_tempname;                                    /* \PortableCreator_123\ */
 static BOOL g_plain;                                         /* PC_PLAIN: this installer must see an ordinary user */
 static int g_level, g_capture, g_verify, g_strict, g_wow;
 static DWORD g_tls = TLS_OUT_OF_INDEXES;
@@ -747,8 +748,10 @@ static BOOL WINAPI h_CPIW(HANDLE tok, LPCWSTR app, LPWSTR cmd, LPSECURITY_ATTRIB
     if (g_capture && (!scmpi(base, L"pnputil.exe") || !scmpi(base, L"dpinst.exe") || !scmpi(base, L"dpinst64.exe"))) log_event(g_log, L"driver", exe);
     n = GetEnvironmentVariableW(L"SystemRoot", win, 60); if (n) scat(win, L"\\Sys", 80);
     ov = to_overlay(exe);
-    inside = ov || spfx(exe, g_root) || g_capture || (n && !sncmpi(exe, win, slen(win)));
-    chromium = cmd && sstri(cmd, L"--type=") != NULL;       /* sandboxed helpers verify ntdll and must stay clean */
+    inside = ov || spfx(exe, g_root) || g_capture || (g_tempname && sstri(exe, g_tempname)) ||        /* programs copy helpers to their temporary folder */
+              (n && !sncmpi(exe, win, slen(win)));
+    chromium = cmd && sstri(cmd, L"--type=") && !sstri(cmd, L"--service-sandbox-type=none") && !sstri(cmd, L"--type=crashpad-handler") && !sstri(cmd, L"--no-sandbox");
+                                                            /* sandboxed helpers verify ntdll and must stay clean; they cannot write files anyway */
     if (ov) {
         int cap = slen(ov) + slen(rest) + 8; ncmd = xalloc(cap * 2);
         scpy(ncmd, L"\"", cap); scat(ncmd, ov, cap); scat(ncmd, L"\"", cap); scat(ncmd, rest, cap); app = ov; cmd = ncmd;
@@ -898,6 +901,13 @@ static UINT WINAPI h_MsiInstallA(LPCSTR p, LPCSTR c) {
     WCHAR a[MAXP] = L"", b[MAXP] = L""; if (p) MultiByteToWideChar(CP_ACP, 0, p, -1, a, MAXP); if (c) MultiByteToWideChar(CP_ACP, 0, c, -1, b, MAXP); return run_msi(a, b);
 }
 
+/* Packages installed on this computer: a bundle would skip everything it finds here. */
+static UINT WINAPI h_MsiInfo(LPCWSTR p, LPCWSTR n, LPWSTR b, LPDWORD l) { (void)p; (void)n; (void)b; (void)l; return ERROR_UNKNOWN_PRODUCT; }
+static UINT WINAPI h_MsiInfoEx(LPCWSTR p, LPCWSTR s, DWORD c, LPCWSTR n, LPWSTR b, LPDWORD l) { (void)p; (void)s; (void)c; (void)n; (void)b; (void)l; return ERROR_UNKNOWN_PRODUCT; }
+static int  WINAPI h_MsiState(LPCWSTR p) { (void)p; return -1; }
+static int  WINAPI h_MsiFeature(LPCWSTR p, LPCWSTR f) { (void)p; (void)f; return -1; }
+static UINT WINAPI h_MsiRelated(LPCWSTR u, DWORD r, DWORD i, LPWSTR b) { (void)u; (void)r; (void)i; (void)b; return ERROR_NO_MORE_ITEMS; }
+
 /* --------------------------------------------------------------- start-up */
 
 static void hook(HMODULE m, const char *name, void *det, void *orig) {
@@ -925,7 +935,10 @@ static void hook_module(PCW base, HMODULE m) {
         hook(m, "CloseServiceHandle", h_CLS, &o_CLS); hook(m, "DeleteService", h_DLS, &o_DLS);
     } else if (g_capture && !scmpi(base, L"user32.dll")) { void *d; hook(m, "ExitWindowsEx", h_ExitWin, &d); }
     else if (g_capture && !scmpi(base, L"combase.dll")) hook(m, "CoCreateInstance", h_CCI, &o_CCI);
-    else if (g_capture && !scmpi(base, L"msi.dll")) { void *d; hook(m, "MsiInstallProductW", h_MsiInstallW, &d); hook(m, "MsiInstallProductA", h_MsiInstallA, &d); }
+    else if (g_capture && !scmpi(base, L"msi.dll")) { void *d; hook(m, "MsiInstallProductW", h_MsiInstallW, &d); hook(m, "MsiInstallProductA", h_MsiInstallA, &d);
+        hook(m, "MsiGetProductInfoW", h_MsiInfo, &d); hook(m, "MsiGetProductInfoA", h_MsiInfo, &d); hook(m, "MsiGetProductInfoExW", h_MsiInfoEx, &d); hook(m, "MsiGetProductInfoExA", h_MsiInfoEx, &d);
+        hook(m, "MsiQueryProductStateW", h_MsiState, &d); hook(m, "MsiQueryProductStateA", h_MsiState, &d); hook(m, "MsiQueryFeatureStateW", h_MsiFeature, &d); hook(m, "MsiQueryFeatureStateA", h_MsiFeature, &d);
+        hook(m, "MsiEnumRelatedProductsW", h_MsiRelated, &d); hook(m, "MsiEnumRelatedProductsA", h_MsiRelated, &d); }
 }
 typedef struct { ULONG Flags; PCUNICODE_STRING Full, Base; PVOID DllBase; ULONG Size; } LDR_NOTE;
 static void CALLBACK on_dll(ULONG reason, const LDR_NOTE *n, void *ctx) {
@@ -941,7 +954,7 @@ static void start(HMODULE self) {
     static PCW const mods[] = { L"kernelbase.dll", L"sechost.dll", L"user32.dll", L"shell32.dll", L"msi.dll", NULL };
     if (!(g_root = envdup(L"PC_ROOT"))) return;
     s = xalloc((slen(g_root) + 8) * 2); scpy(s, L"\\??\\", 5); scat(s, g_root, slen(g_root) + 8); g_ntroot = s;
-    g_log = envdup(L"PC_LOG"); g_device = envdup(L"PC_DEVICE"); g_msi = envdup(L"PC_MSI"); g_src = envdup(L"PC_SRC"); { WCHAR *q = envdup(L"PC_PLAIN"); g_plain = q != NULL; xfree(q); }
+    g_log = envdup(L"PC_LOG"); g_device = envdup(L"PC_DEVICE"); g_msi = envdup(L"PC_MSI"); g_src = envdup(L"PC_SRC"); g_tempname = envdup(L"PC_TEMP"); { WCHAR *q = envdup(L"PC_PLAIN"); g_plain = q != NULL; xfree(q); }
     s = envdup(L"PC_MODE"); if (s) { g_capture = !scmpi(s, L"capture"); g_verify = !scmpi(s, L"verify"); g_strict = g_verify; xfree(s); }
     s = envdup(L"PC_LEVEL"); g_level = s ? s[0] - '0' : 3; xfree(s);
     parse_map(envdup(L"PC_MAP"));

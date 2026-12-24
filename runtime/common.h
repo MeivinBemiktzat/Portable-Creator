@@ -20,6 +20,7 @@
  *  PC_REGKEY   (testing only) ordinary HKCU sub key used instead of the hive
  *  PC_LOG      event log, one UTF-8 "kind\tdata" per line
  *  PC_MSI      program that applies MSI packages in capture mode
+ *  PC_TEMP     \name\ of the private temporary folder
  *  PC_PLAIN    set when the installer must not believe that it is elevated
  *  PC_SRC      folder of the installer, always visible to it
  *  PC_ENV_*    original values of the variables the launcher replaced */

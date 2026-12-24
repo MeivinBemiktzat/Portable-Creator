@@ -55,11 +55,12 @@ fn work(o: &Options, sink: &dyn Sink, r: &mut Report, before: &BTreeSet<String>)
         let c = sink.cancel();
         if let Err(e) = msi::apply(&o.installer, &root, &[], &|p, f| { sink.step(Step::Capture, p as i32, f); !c.load(Relaxed) }) { return if e == "cancel" { no("cancelled", "") } else { no("msi", e) }; }
     } else {
-        let mut code = capture(o, info.kind, &root, if shown { "" } else { info.kind.silent().unwrap() }, shown, sink)?;
+        let mut code = capture(o, info.kind, &root, if o.interactive { "" } else { info.kind.silent().unwrap_or(if info.kind == Kind::SevenZip { "/S" } else { "" }) }, shown, sink)?;
         // NsisMultiUser refuses a silent start until it is told for whom to install
         if !shown && code == "666660" { reset(&root); code = capture(o, info.kind, &root, "/S /allusers", false, sink)?; }
         if !shown && programs(&root).is_empty() { shown = true; reset(&root); code = capture(o, info.kind, &root, "", true, sink)?; }  // silent mode was not accepted
         if programs(&root).is_empty() { sample(&root, r); return no("nothing-installed", code); }
+        if !["", "0", "3010", "1641"].contains(&code.as_str()) { r.note("installer-exit", code); }        // 3010, 1641: finished, wants a restart
     }
     let _ = shown;
 
@@ -122,7 +123,7 @@ fn work(o: &Options, sink: &dyn Sink, r: &mut Report, before: &BTreeSet<String>)
     Ok(())
 }
 /// Findings that mean "not a complete portable program".
-pub fn limits(code: &str) -> bool { ["driver", "service", "com-server", "level", "leak", "host-module", "net-missing", "net35", "webview", "no-window", "console", "not-moved"].contains(&code) }
+pub fn limits(code: &str) -> bool { ["driver", "service", "com-server", "level", "leak", "host-module", "net-missing", "net35", "webview", "no-window", "console", "not-moved", "msi-error", "installer-exit"].contains(&code) }
 
 /// What appeared on the real computer although it should not have.
 fn leaks(before: &BTreeSet<String>, names: &BTreeSet<String>, r: &mut Report) {
@@ -148,7 +149,7 @@ fn capture(o: &Options, kind: Kind, root: &Path, args: &str, shown: bool, sink: 
     if let Ok(me) = std::env::current_exe() { c.env("PC_MSI", me); }
     if kind == Kind::Squirrel { c.env("PC_PLAIN", "1"); }                // it installs per user, and leaves through Explorer when elevated
     c.current_dir(o.installer.parent().unwrap_or(Path::new(".")));
-    let mut ch = match c.spawn() { Ok(c) => c, Err(e) => return no("blocked", e.to_string()) };
+    let mut ch = match c.spawn() { Ok(c) => leash(c), Err(e) => return no("blocked", e.to_string()) };
     let log = root.join("Data\\capture.log"); let mut state = (0u64, 0usize); let mut idle = Instant::now(); let mut last = Instant::now(); let label = if shown { "wait-user" } else { "" };
     sink.step(Step::Capture, -1, label);
     loop {
@@ -164,6 +165,16 @@ fn capture(o: &Options, kind: Kind, root: &Path, args: &str, shown: bool, sink: 
     }
     let ev = log_lines(&log); if let Some((_, e)) = ev.iter().find(|e| e.0 == "start-failed") { return no("blocked", e.clone()); }
     Ok(ev.iter().rev().find(|e| e.0 == "installer-exit").map(|e| e.1.clone()).unwrap_or_default())
+}
+/// If this program is ended from outside, the installer it started must not stay behind.
+fn leash(c: Child) -> Child {
+    use std::os::windows::io::AsRawHandle; use windows_sys::Win32::System::JobObjects::*;
+    static JOB: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    let j = *JOB.get_or_init(|| unsafe {
+        let j = CreateJobObjectW(std::ptr::null(), std::ptr::null()); let mut i: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed(); i.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        SetInformationJobObject(j, JobObjectExtendedLimitInformation, &i as *const _ as _, std::mem::size_of_val(&i) as u32); j as usize
+    });
+    unsafe { AssignProcessToJobObject(j as _, c.as_raw_handle() as _); } c
 }
 /// The job object of the launcher ends everything it started.
 fn stop(c: &mut Child) { c.kill().ok(); c.wait().ok(); sleep(500); }
@@ -316,7 +327,7 @@ fn launch(root: &Path, sink: &dyn Sink) -> Launch {
     let out = root.join("Data\\launch.txt"); std::fs::remove_file(&out).ok();
     let e = |c: &str, a: &str| Launch { result: Err(Note { code: c.into(), arg: a.into() }), summary: format!("{c} {a}") };
     use std::os::windows::process::CommandExt;
-    let mut c = match Command::new(root.join("Runtime\\pc32.exe")).raw_arg(format!("/verify 40 \"{}\"", out.display())).spawn() { Ok(c) => c, Err(x) => return e("blocked", &x.to_string()) };
+    let mut c = match Command::new(root.join("Runtime\\pc32.exe")).raw_arg(format!("/verify 40 \"{}\"", out.display())).spawn() { Ok(c) => leash(c), Err(x) => return e("blocked", &x.to_string()) };
     let t = Instant::now();
     loop { if let Ok(Some(_)) = c.try_wait() { break; } if sink.cancel().load(Relaxed) || t.elapsed().as_secs() > 90 { stop(&mut c); return e("no-launch", "timeout"); } sleep(100); }
     let l = log_lines(&out); std::fs::remove_file(&out).ok();
@@ -345,7 +356,7 @@ pub fn judge(l: &[(String, String)], console: bool) -> Result<Option<Note>, Note
     if g("exit") == Some("0") { return Err(n("closed-itself", "")); }
     Err(n("no-launch", g("exit").unwrap_or("")))
 }
-fn foreign(m: &str, root: &Path) -> bool { let m = m.trim_start_matches("\\??\\"); under(m, &env("SystemRoot")).is_none() && under(m, &root.to_string_lossy()).is_none() && !lc(m).contains(&lc(&format!("{}~", fname(root)))) && m.contains(":\\") }
+fn foreign(m: &str, root: &Path) -> bool { let m = m.trim_start_matches("\\??\\").trim_start_matches("\\\\?\\"); under(m, &env("SystemRoot")).is_none() && under(m, &root.to_string_lossy()).is_none() && !lc(m).contains(&lc(&format!("{}~", fname(root)))) && m.contains(":\\") }
 
 /* --------------------------------------------------------------- leaks */
 

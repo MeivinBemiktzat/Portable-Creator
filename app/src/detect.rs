@@ -52,7 +52,7 @@ pub fn detect(p: &Path) -> Result<Info, String> {
     let name = clean_name(if v.product.is_empty() { &stem } else { &v.product }, &stem);
     let e = u32::from_le_bytes(head.get(0x3c..0x40).and_then(|b| b.try_into().ok()).unwrap_or([0; 4])) as usize;
     let needs64 = head.get(e + 4..e + 6) == Some(&[0x64, 0x86]);
-    Ok(Info { kind: k, guessed: v.product.is_empty() || k == Kind::Squirrel, name, version: v.version.replace(", ", ".").replace(',', "."), company: v.company, size, needs64 })
+    Ok(Info { kind: k, guessed: v.product.is_empty() || k == Kind::Squirrel || k == Kind::SevenZip, name, version: if k == Kind::SevenZip { String::new() } else { v.version.clone() }.replace(", ", ".").replace(',', "."), company: v.company, size, needs64 })
 }
 
 /// "Foo 1.2 Setup" -> "Foo"

@@ -81,7 +81,7 @@ static void setup_env(PCW mode, int level) {
     if (!cap && b[0] && scmpi(b, g_root)) add(b, L"t", g_root);        /* the folder moved: old absolute paths stay valid */
     for (i = 0; g_root[i]; i++) h = h * 33 + lower(g_root[i]);
     GetTempPathW(CAP, g_temp); scat(g_temp, L"PortableCreator_", CAP); utoa10(h, b); scat(g_temp, b, CAP); mkdirs(g_temp);
-    add(g_temp, L"x", g_temp);
+    add(g_temp, L"x", g_temp); scpy(t, L"\\", CAP); scat(t, sbase(g_temp), CAP); scat(t, L"\\", CAP); SetEnvironmentVariableW(L"PC_TEMP", t);
     addf(pf, L"", L"o", L"ProgramFiles"); addf(pf86, L"", L"o", L"ProgramFilesX86"); addf(pd, L"", L"o", L"ProgramData");
     if (win) { scpy(b, win, CAP); scat(b, L"\\Temp", CAP); add(b, L"x", b); }
     addf(win, L"", L"o", L"Windows");
@@ -89,7 +89,7 @@ static void setup_env(PCW mode, int level) {
     ini(L"Profile", L"", b, CAP);                                        /* user folder of the computer that did the capture */
     if (b[0] && (!prof || scmpi(b, prof))) { profile_map(b, TRUE); }
     addf(pub, L"", L"o", L"Public");
-    if (sd) { scat(sd, L"", 4); addf(sd, L"", cap ? L"o" : L"r", L"Drive_C"); if (scmpi(sd, L"C:")) addf(L"C:", L"", cap ? L"x" : L"r", L"Drive_C"); }
+    if (sd) { add_drive(sd, cap ? L"o" : L"r", L"Drive_C"); if (scmpi(sd, L"C:")) add_drive(L"C:", cap ? L"x" : L"r", L"Drive_C"); }
     { WCHAR d[3] = L"D:", f[12]; DWORD m = GetLogicalDrives(); int k;     /* other drives */
       for (k = 2; k < 26; k++) if ((m >> k) & 1) { d[0] = 'A' + k; if (!scmpi(d, L"C:") || (sd && !scmpi(d, sd))) continue; scpy(f, L"Drive_", 12); f[6] = d[0]; f[7] = 0; add_drive(d, cap ? L"o" : L"r", f); } }
     SetEnvironmentVariableW(L"PC_MAP", g_map);

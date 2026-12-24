@@ -86,7 +86,9 @@ pub fn parse_cmd(c: &str) -> (Option<String>, Vec<(String, String)>, bool) {
 pub fn from_command_line(c: &str) -> i32 {
     let root = PathBuf::from(env("PC_ROOT")); let (pkg, props, other) = parse_cmd(c);
     let Some(pkg) = pkg else { return if other { 0 } else { 1639 } };
-    match apply(Path::new(&pkg), &root, &props, &|_, _| true) { Ok(()) => 0, Err(e) => { log(&root, "msi-error", &e); 1603 } }
+    // bundles unpack their packages into folders that exist only inside the portable folder
+    let at = Vfs::new(&root).inside(&pkg).filter(|p| p.is_file()).unwrap_or_else(|| PathBuf::from(&pkg));
+    match apply(&at, &root, &props, &|_, _| true) { Ok(()) => 0, Err(e) => { log(&root, "msi-error", &e); 1603 } }
 }
 
 pub fn apply(pkg: &Path, root: &Path, props: &[(String, String)], progress: &dyn Fn(u32, &str) -> bool) -> Result<(), String> {
@@ -138,7 +140,7 @@ pub fn apply(pkg: &Path, root: &Path, props: &[(String, String)], progress: &dyn
         if at & 0x2000 != 0 || (word_nc && at & 0x4000 == 0) { loose.push((d.to_string(), long(&f[2]), p.clone())); } else { want.insert(f[0].clone(), p.clone()); seqs.push(f[4].parse().unwrap_or(0)); }
         real.insert(f[0].clone(), full);
     }
-    if want.is_empty() && loose.is_empty() { return Err("no files".into()); }
+    if want.is_empty() && loose.is_empty() && !root.join("Data\\capture.log").exists() { return Err("no files".into()); }   // inside a bundle such packages are normal
     let total = want.len() + loose.len(); let base = pkg.parent().unwrap_or(Path::new("."));
     let mut ctx = Cab { want, done: 0, total, base: base.into(), progress };
     let tmp = std::env::temp_dir().join(format!("pcmsi{}", std::process::id())); std::fs::create_dir_all(&tmp).ok();
@@ -162,7 +164,7 @@ pub fn apply(pkg: &Path, root: &Path, props: &[(String, String)], progress: &dyn
             if !progress((ctx.done * 100 / total) as u32, &p.file_name().unwrap_or_default().to_string_lossy()) { return Err("cancel".into()); }
         }
     }
-    if ctx.done == 0 { return Err("nothing extracted".into()); }
+    if ctx.done == 0 && total > 0 { return Err("nothing extracted".into()); }
 
     let hive = Key::hive(root).map_err(|e| format!("registry {e}"))?;
     let put = |rt: i32, key: &str, name: &str, ty: u32, d: Option<&[u8]>| {
