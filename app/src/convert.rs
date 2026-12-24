@@ -113,6 +113,7 @@ fn work(o: &Options, sink: &dyn Sink, r: &mut Report, before: &BTreeSet<String>)
     if !ok { if last.code == "no-launch" && !ansi(&root) { last.code = "path-letters".into(); } return Err(last); }
     if r.level < 3 { r.note("level", r.level.to_string()); }
 
+    if log_lines(&root.join("Data\\verify.log")).iter().any(|e| e.0 == "updater") { r.note("self-update", ""); }
     let names = captured_names(&root, &info.name);
     leaks(before, &names, r);
     let host: BTreeSet<String> = log_lines(&root.join("Data\\verify.log")).into_iter().filter(|(k, v)| k == "module" && foreign(v, &root)).map(|(_, v)| v).collect();
@@ -329,7 +330,7 @@ fn launch(root: &Path, sink: &dyn Sink) -> Launch {
     use std::os::windows::process::CommandExt;
     let mut c = match Command::new(root.join("Runtime\\pc32.exe")).raw_arg(format!("/verify 40 \"{}\"", out.display())).spawn() { Ok(c) => leash(c), Err(x) => return e("blocked", &x.to_string()) };
     let t = Instant::now();
-    loop { if let Ok(Some(_)) = c.try_wait() { break; } if sink.cancel().load(Relaxed) || t.elapsed().as_secs() > 90 { stop(&mut c); return e("no-launch", "timeout"); } sleep(100); }
+    loop { if let Ok(Some(_)) = c.try_wait() { break; } if sink.cancel().load(Relaxed) || t.elapsed().as_secs() > 110 { stop(&mut c); return e("no-launch", "timeout"); } sleep(100); }
     let l = log_lines(&out); std::fs::remove_file(&out).ok();
     let console = ini_exe(root).and_then(|p| pe::read(&p)).is_some_and(|p| !p.gui);
     let summary = l.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join(", "); Launch { result: judge(&l, console), summary }

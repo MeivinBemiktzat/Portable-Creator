@@ -200,6 +200,11 @@ static BOOL CALLBACK enum_win(HWND h, LPARAM lp) {
     for (i = 0; i < f->n; i++) if (f->pids[i] == pid) {
         if (!IsWindowVisible(h) || !GetWindowRect(h, &r)) return TRUE;
         if (f->nall < 64) f->all[f->nall++] = h;
+        {   /* a helper started from the temporary folder (an updater, for example) is no proof that the program itself works */
+            HANDLE p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid); WCHAR n[CAP]; DWORD c = CAP; BOOL other = p && QueryFullProcessImageNameW(p, 0, n, &c) && sstri(n, sbase(g_temp));
+            if (p) CloseHandle(p);
+            if (other) return TRUE;
+        }
         if ((r.right - r.left) * (r.bottom - r.top) > f->area) { f->area = (r.right - r.left) * (r.bottom - r.top); f->best = h; }
         return TRUE;
     }
@@ -213,18 +218,18 @@ static void find_windows(FIND *f) {
 }
 static BOOL CALLBACK child_text(HWND h, LPARAM lp) { WCHAR t[300]; DWORD_PTR n = 0; t[0] = 0; if (SendMessageTimeoutW(h, WM_GETTEXT, 300, (LPARAM)t, SMTO_ABORTIFHUNG, 1000, &n) && n > 3) { scat((WCHAR *)lp, t, 900); scat((WCHAR *)lp, L" / ", 900); } return TRUE; }
 static void verify(PCW out, int secs, PROCESS_INFORMATION *pi) {
-    DWORD t0 = GetTickCount(), seen = 0, code = STILL_ACTIVE; FIND f; WCHAR b[1000], n[12]; HWND w = NULL, prev = NULL; int hung = 0;
-    while (GetTickCount() - t0 < (DWORD)secs * 1000) {
+    DWORD t0 = GetTickCount(), seen = 0, code = STILL_ACTIVE; FIND f; WCHAR b[1000], n[12]; HWND w = NULL, prev = NULL; int hung = 0; BOOL steady = FALSE;
+    while (GetTickCount() - t0 < (DWORD)secs * (seen ? 2000 : 1000)) {   /* something is visible: allow a slow start */
         Sleep(250); find_windows(&f);
         if (f.best && f.area > 2500) {
             if (!seen || f.best != prev) { seen = GetTickCount(); prev = f.best; }
             w = f.best;                                                  /* a window without a caption may be a splash screen: wait longer */
-            if (GetTickCount() - seen > ((GetWindowLongW(w, GWL_STYLE) & WS_CAPTION) == WS_CAPTION ? 5000u : 25000u)) break;
+            if (GetTickCount() - seen > ((GetWindowLongW(w, GWL_STYLE) & WS_CAPTION) == WS_CAPTION ? 5000u : 25000u)) { steady = TRUE; break; }
         } else seen = 0;
         if (!job_count()) break;
     }
     GetExitCodeProcess(pi->hProcess, &code);
-    if (w && seen) {
+    if (w && seen && steady) {
         DWORD_PTR res; hung = !SendMessageTimeoutW(w, WM_NULL, 0, 0, SMTO_ABORTIFHUNG, 5000, &res);
         b[0] = 0; GetWindowTextW(w, b, 300); log_event(out, L"window", b);
         hung |= sstri(b, L"error") ? 2 : 0;                              /* a window titled "error": keep its text for the report */

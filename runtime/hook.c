@@ -746,6 +746,10 @@ static BOOL WINAPI h_CPIW(HANDLE tok, LPCWSTR app, LPWSTR cmd, LPSECURITY_ATTRIB
         return o_CPIW(tok, NULL, c, s1, s2, inh, fl, env, NULL, si, pi, nt);
     }
     if (g_capture && (!scmpi(base, L"pnputil.exe") || !scmpi(base, L"dpinst.exe") || !scmpi(base, L"dpinst64.exe"))) log_event(g_log, L"driver", exe);
+    /* an updater that replaces the installation from a temporary copy cannot finish here, and may restart the program for ever */
+    if (!g_capture && g_tempname && !scmpi(base, L"updater.exe") && sstri(exe, g_tempname)) {
+        log_event(g_log, L"updater", exe); xfree(exe); SetLastError(ERROR_ACCESS_DENIED); return FALSE;
+    }
     n = GetEnvironmentVariableW(L"SystemRoot", win, 60); if (n) scat(win, L"\\Sys", 80);
     ov = to_overlay(exe);
     inside = ov || spfx(exe, g_root) || g_capture || (g_tempname && sstri(exe, g_tempname)) ||        /* programs copy helpers to their temporary folder */

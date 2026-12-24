@@ -18,7 +18,7 @@ pub fn status(he: bool, r: &Report) -> (&'static str, &'static str) {
     }
 }
 /// 0 information, 1 limitation, 2 failure
-pub fn severity(n: &Note, failed: bool) -> u8 { if limits(&n.code) || n.code == "clean-failed" { 1 } else if failed && !["assoc", "shell-ext", "added-dll", "added-net", "update-service", "msi-actions", "reboot", "no-icon", "task", "missing-dll", "clean-ok"].contains(&n.code.as_str()) { 2 } else { 0 } }
+pub fn severity(n: &Note, failed: bool) -> u8 { if limits(&n.code) || n.code == "clean-failed" { 1 } else if failed && !["assoc", "shell-ext", "added-dll", "added-net", "update-service", "msi-actions", "reboot", "no-icon", "self-update", "task", "missing-dll", "clean-ok"].contains(&n.code.as_str()) { 2 } else { 0 } }
 
 pub fn note(he: bool, n: &Note) -> String {
     let a = n.arg.as_str(); let mark = if he && !a.is_empty() { format!("\u{200E}{a}\u{200E}") } else { a.into() }; // keeps "C++" and paths in order inside Hebrew
@@ -59,6 +59,7 @@ pub fn note(he: bool, n: &Note) -> String {
         "console" => p("זו תוכנת שורת פקודה, ולכן בדיקת ההפעלה חלקית.", "This is a command-line program, so the launch test is limited."),
         "not-moved" => p("לא היה אפשר לבדוק הפעלה מתיקייה אחרת.", "Starting from another folder could not be tested."),
         "task" => p("משימה מתוזמנת או חבילת Store שההתקנה ביקשה ליצור ב-Windows לא נוצרה.", "A scheduled task or Store package that the installer wanted to add to Windows was not created."),
+        "self-update" => p("העדכון האוטומטי של התוכנה נחסם. כדי לעדכן, ממירים את קובץ ההתקנה של הגרסה החדשה.", "The automatic update of the program was blocked. To update it, convert the installer of the new version."),
         "added-dll" => p("צורפה ספריית מערכת נדרשת: {}", "Added a required runtime library: {}"),
         "added-net" => p("צורף רכיב נדרש: {}", "Added a required component: {}"),
         "msi-actions" => p("{} פעולות מיוחדות של ההתקנה לא בוצעו. לרוב אין לכך השפעה.", "{} special installer actions were skipped. This usually has no effect."),
