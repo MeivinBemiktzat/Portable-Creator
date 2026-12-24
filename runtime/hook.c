@@ -208,6 +208,8 @@ static BOOL copy_up(PCW real, PCW ov) {
 static NTSTATUS file_open(PHANDLE h, ACCESS_MASK acc, POBJECT_ATTRIBUTES oa, PIO_STATUS_BLOCK io, PLARGE_INTEGER alloc, ULONG attrs, ULONG share, ULONG disp, ULONG opt, PVOID ea, ULONG ealen, BOOL viaopen) {
     WCHAR p[MAXP], v[MAXP]; OBJECT_ATTRIBUTES noa; UNICODE_STRING nu; int kind; ULONG va = 0, ra = 0; BOOL ve, re; NTSTATUS st;
 #define PASS (viaopen ? o_NtOpenFile(h, acc, oa, io, share, opt) : o_NtCreateFile(h, acc, oa, io, alloc, attrs, share, disp, opt, ea, ealen))
+    /* we report administrator rights without having them: an ACL for administrators would lock the installer out */
+    if (g_capture && oa && oa->SecurityDescriptor) { noa = *oa; noa.SecurityDescriptor = NULL; return file_open(h, acc, &noa, io, alloc, attrs, share, disp, opt, ea, ealen, viaopen); }
     if (g_level < 3 || (opt & FILE_OPEN_BY_FILE_ID) || !oa_path(oa, p)) { st = PASS; if (OK(st)) dir_track(*h, NULL, NULL); return st; }
     kind = map_path(p + 4, v);
     if (!kind) {
