@@ -159,14 +159,15 @@ fn work(p: &mut Pen) {
     if !stopping { p.button(Id::Cancel, l!(p.u, "ביטול", "Cancel"), 30, 504, 1); }
 }
 fn result(p: &mut Pen) {
-    let c = p.c; let r = p.u.report.clone(); let failed = r.status == Status::Failed; let (t, s) = lang::status(p.u.he, r.status);
+    let c = p.c; let r = p.u.report.clone(); let failed = r.status == Status::Failed; let (t, s) = lang::status(p.u.he, &r);
     p.round(p.r(30, 92, W - 60, 392), 18, Some(c.card), Some((c.line, 1.2, false)));
-    p.symbol(r.status, 84, 136, 26); p.line(t, 126, 108, W - 182, 30, 21, true, c.text); p.line(s, 126, 138, W - 182, 22, 14, false, c.sub);
+    p.symbol(r.status, 84, 136, 26); p.line(t, 126, 108, W - 182, 30, 21, true, c.text); let s = if failed && !r.name.is_empty() { l!(p.u, format!("לא נוצרה גרסה ניידת של \u{200E}{}\u{200E}.", r.name), format!("No portable version of {} was created.", r.name)) } else { s.to_string() };
+    p.line(&s, 126, 138, W - 182, 22, 14, false, c.sub);
     let mut y = 180;
     if !failed {
         let name = if r.version.is_empty() { r.name.clone() } else { format!("{} {}", r.name, r.version) }; p.line(&format!("{}  ·  {}", name, mb(r.size)), 56, y, W - 112, 22, 14, true, c.text); y += 30;
         p.line(l!(p.u, "בדיקת הפעלה", "Launch test"), 56, y, 170, 24, 14, false, c.sub);
-        p.line(if p.u.cleaning { l!(p.u, "בודק ב-Windows נקי. זה עשוי לקחת כמה דקות…", "Checking on a clean Windows. This can take a few minutes…") } else { match r.status { Status::Clean => l!(p.u, "עברה, גם ב-Windows נקי", "Passed, also on a clean Windows"), _ => l!(p.u, "עברה במחשב הזה", "Passed on this computer") } }, 200, y, W - 256, 24, 14, true, c.text); y += 30;
+        p.line(if p.u.cleaning { l!(p.u, "בודק ב-Windows נקי. זה עשוי לקחת כמה דקות…", "Checking on a clean Windows. This can take a few minutes…") } else { match r.status { Status::Clean => l!(p.u, "עברה, גם ב-Windows נקי", "Passed, also on a clean Windows"), _ if r.has("no-window") || r.has("console") => l!(p.u, "התוכנה פעלה, אך לא הוצג חלון", "The program ran but showed no window"), _ => l!(p.u, "עברה במחשב הזה", "Passed on this computer") } }, 200, y, W - 256, 24, 14, true, c.text); y += 30;
         p.line(l!(p.u, "כל היכולות עובדות", "All features work"), 56, y, 170, 24, 14, false, c.sub);
         match r.functions.as_str() { "works" => p.line(l!(p.u, "אישרתם שבדקתם", "Confirmed by you"), 200, y, 300, 24, 14, true, c.ok), "broken" => p.line(l!(p.u, "דיווחתם על תקלה", "You reported a problem"), 200, y, 300, 24, 14, true, c.warn), _ => {
             let q = l!(p.u, "טרם נבדק", "Not checked yet"); p.line(q, 200, y, 200, 24, 14, true, c.text);

@@ -65,8 +65,18 @@ impl Key {
     pub fn hive(root: &Path) -> Result<Key, u32> {
         let mut k: HKEY = std::ptr::null_mut();
         if let Ok(t) = std::env::var("PC_REGKEY") { return Key(HKEY_CURRENT_USER).leak().create(&t).ok_or(1); }
+        let fresh = !root.join("Data\\registry.dat").exists();
         let e = unsafe { RegLoadAppKeyW(wp(&root.join("Data\\registry.dat")).as_ptr(), &mut k, KEY_ALL_ACCESS, 0, 0) };
-        if e == 0 { Ok(Key(k)) } else { Err(e) }
+        if e == 0 { let k = Key(k); if fresh { k.open_to_all(false); } Ok(k) } else { Err(e) }
+    }
+    /// Accounts differ between computers, so the private registry must not be tied to the one that created it.
+    pub fn open_to_all(&self, deep: bool) {
+        use windows_sys::Win32::Security::{Authorization::ConvertStringSecurityDescriptorToSecurityDescriptorW, DACL_SECURITY_INFORMATION};
+        unsafe {
+            let mut sd = std::ptr::null_mut(); if ConvertStringSecurityDescriptorToSecurityDescriptorW(w("D:P(A;CI;KA;;;WD)(A;CI;KR;;;AC)").as_ptr(), 1, &mut sd, std::ptr::null_mut()) == 0 { return; }
+            fn go(k: &Key, sd: *mut core::ffi::c_void, deep: bool) { unsafe { RegSetKeySecurity(k.0, DACL_SECURITY_INFORMATION, sd); } if deep { for s in k.subkeys() { let mut h: HKEY = std::ptr::null_mut(); if unsafe { RegOpenKeyExW(k.0, w(&s).as_ptr(), 0, KEY_ALL_ACCESS, &mut h) } == 0 { go(&Key(h), sd, true); } } } }
+            go(self, sd, deep); windows_sys::Win32::Foundation::LocalFree(sd);
+        }
     }
     fn leak(self) -> std::mem::ManuallyDrop<Key> { std::mem::ManuallyDrop::new(self) }
     pub fn root(h: HKEY) -> std::mem::ManuallyDrop<Key> { Key(h).leak() }
@@ -92,7 +102,11 @@ impl Key {
     }
 }
 
-pub fn ini_set(file: &Path, sec: &str, key: &str, val: &str) { unsafe { windows_sys::Win32::System::WindowsProgramming::WritePrivateProfileStringW(w(sec).as_ptr(), w(key).as_ptr(), w(val).as_ptr(), wp(file).as_ptr()); } }
+/// The file is created as UTF-16, otherwise Windows would lose Hebrew folder names.
+pub fn ini_set(file: &Path, sec: &str, key: &str, val: &str) {
+    if !file.exists() { std::fs::write(file, [0xFF, 0xFE]).ok(); }
+    unsafe { windows_sys::Win32::System::WindowsProgramming::WritePrivateProfileStringW(w(sec).as_ptr(), w(key).as_ptr(), w(val).as_ptr(), wp(file).as_ptr()); }
+}
 pub fn ini_get(file: &Path, sec: &str, key: &str) -> String {
     let mut b = vec![0u16; 2048]; unsafe { windows_sys::Win32::System::WindowsProgramming::GetPrivateProfileStringW(w(sec).as_ptr(), w(key).as_ptr(), w("").as_ptr(), b.as_mut_ptr(), 2048, wp(file).as_ptr()); } s(&b)
 }

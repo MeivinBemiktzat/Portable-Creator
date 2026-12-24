@@ -115,10 +115,13 @@ static void setup_env(PCW mode, int level) {
 
 /* ---- private registry ------------------------------------------------ */
 static BOOL hive_load(void) {
+    PSECURITY_DESCRIPTOR sd; BOOL fresh;
     WCHAR f[CAP], b[CAP]; LONG e; WCHAR *k = envdup(L"PC_REGKEY");
     if (k) { xfree(k); return TRUE; }
     scpy(f, g_root, CAP); scat(f, L"\\Data\\registry.dat", CAP); scpy(b, g_root, CAP); scat(b, L"\\Data\\registry.bak", CAP);
-    e = RegLoadAppKeyW(f, &g_hive, KEY_ALL_ACCESS, 0, 0);
+    fresh = !is_file(f); e = RegLoadAppKeyW(f, &g_hive, KEY_ALL_ACCESS, 0, 0);
+    /* accounts differ between computers: everyone who can open the folder may use its registry */
+    if (!e && fresh && ConvertStringSecurityDescriptorToSecurityDescriptorW(L"D:P(A;CI;KA;;;WD)(A;CI;KR;;;AC)", 1, &sd, NULL)) { RegSetKeySecurity(g_hive, DACL_SECURITY_INFORMATION, sd); LocalFree(sd); }
     if (e && is_file(b)) { CopyFileW(b, f, FALSE); e = RegLoadAppKeyW(f, &g_hive, KEY_ALL_ACCESS, 0, 0); }
     if (e) { WCHAR n[12]; utoa10(e, n); log_event(g_log[0] ? g_log : NULL, L"hive-error", n); g_hive = NULL; }
     return !e;
@@ -244,7 +247,7 @@ static void take(PCW *c, WCHAR *o, int cap) { PCW s = *c, e = skip_arg(s); int n
 
 static int run(void) {
     PCW args = skip_arg(GetCommandLineW()); WCHAR verb[40], a[CAP], exe[CAP], dir[CAP], extra[CAP]; WCHAR *cmd; PROCESS_INFORMATION pi; int level, i, cap; DWORD e, code = 0; PCW rest;
-    HANDLE mx; BOOL first, vf = FALSE; int secs = 0; WCHAR out[CAP];
+    HANDLE mx; BOOL vf = FALSE; int secs = 0; WCHAR out[CAP];
     GetModuleFileNameW(NULL, g_self, CAP); scpy(g_root, g_self, CAP);
     for (i = slen(g_root); i && g_root[i] != '\\'; i--) ; g_root[i] = 0;
     if (!scmpi(sbase(g_root), L"Runtime")) for (; i && g_root[i] != '\\'; i--) g_root[i] = 0;
@@ -282,7 +285,7 @@ static int run(void) {
     { HANDLE h = CreateFileW(a, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_FLAG_DELETE_ON_CLOSE, NULL);
       if (h == INVALID_HANDLE_VALUE) { fail(L"\x05D0\x05D9\x05DF \x05D4\x05E8\x05E9\x05D0\x05EA \x05DB\x05EA\x05D9\x05D1\x05D4 \x05D1\x05EA\x05D9\x05E7\x05D9\x05D9\x05D4 \x05D4\x05E0\x05D9\x05D9\x05D3\x05EA. \x05D9\x05E9 \x05DC\x05D4\x05E2\x05D1\x05D9\x05E8 \x05D0\x05D5\x05EA\x05D4 \x05DC\x05DE\x05E7\x05D5\x05DD \x05E9\x05E0\x05D9\x05EA\x05DF \x05DC\x05DB\x05EA\x05D9\x05D1\x05D4.", L"The portable folder is read-only. Move it to a writable location.", g_root); return 1; } CloseHandle(h); }
     setup_env(vf ? L"verify" : L"run", level); WritePrivateProfileStringW(L"App", L"LastRoot", g_root, g_ini);
-    scpy(a, sbase(g_temp), CAP); mx = CreateMutexW(NULL, FALSE, a); first = GetLastError() != ERROR_ALREADY_EXISTS;
+    scpy(a, sbase(g_temp), CAP); mx = CreateMutexW(NULL, FALSE, a);
     if (level >= 2 && !hive_load()) { fail(L"\x05DC\x05D0 \x05E0\x05D9\x05EA\x05DF \x05DC\x05D8\x05E2\x05D5\x05DF \x05D0\x05EA \x05E7\x05D5\x05D1\x05E5 \x05D4\x05D4\x05D2\x05D3\x05E8\x05D5\x05EA Data\\registry.dat.", L"The settings file Data\\registry.dat cannot be loaded.", NULL); return 1; }
     fonts(TRUE); make_job(vf);
     ini(L"Dir", L"", a, CAP); scpy(dir, g_root, CAP); if (a[0]) { scat(dir, L"\\", CAP); scat(dir, a, CAP); } else { scpy(dir, exe, CAP); for (i = slen(dir); i && dir[i] != '\\'; i--) ; dir[i] = 0; }
@@ -303,7 +306,10 @@ static int run(void) {
         hive_close(); return 1;
     }
     if (vf) verify(out, secs, &pi); else { SetProcessWorkingSetSize(GetCurrentProcess(), (SIZE_T)-1, (SIZE_T)-1); wait_job(pi.hProcess); }
-    fonts(FALSE); hive_close(); if (first) rmtree(g_temp); (void)mx;
+    GetExitCodeProcess(pi.hProcess, &code); hive_close(); CloseHandle(mx);
+    if (!vf && code == PC_NOHIVE) fail(L"\x05DC\x05D0 \x05E0\x05D9\x05EA\x05DF \x05DC\x05D8\x05E2\x05D5\x05DF \x05D0\x05EA \x05E7\x05D5\x05D1\x05E5 \x05D4\x05D4\x05D2\x05D3\x05E8\x05D5\x05EA Data\\registry.dat.", L"The settings file Data\\registry.dat cannot be loaded.", NULL);
+    { WCHAR m[CAP]; HANDLE o; scpy(m, sbase(g_temp), CAP); o = OpenMutexW(SYNCHRONIZE, FALSE, m);      /* the last instance cleans up */
+      if (o) CloseHandle(o); else { fonts(FALSE); rmtree(g_temp); } }
     return 0;
 }
 void Entry(void) { ExitProcess(run()); }

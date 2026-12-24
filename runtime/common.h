@@ -20,8 +20,11 @@
  *  PC_REGKEY   (testing only) ordinary HKCU sub key used instead of the hive
  *  PC_LOG      event log, one UTF-8 "kind\tdata" per line
  *  PC_MSI      program that applies MSI packages in capture mode
+ *  PC_PLAIN    set when the installer must not believe that it is elevated
  *  PC_SRC      folder of the installer, always visible to it
  *  PC_ENV_*    original values of the variables the launcher replaced */
+
+#define PC_NOHIVE 0xE0504331u               /* exit code: the private registry could not be opened */
 
 /* tiny runtime, implemented in mini.c (no CRT is linked) */
 typedef const WCHAR *PCW;

@@ -53,6 +53,7 @@ typedef NTSTATUS (NTAPI *PRtlFormatCurrentUserKeyPath)(PUNICODE_STRING);
 static PNtQueryObject p_NtQueryObject; static PNtClose p_NtClose;
 
 static WCHAR *g_root, *g_ntroot, *g_log, *g_device, *g_msi, *g_src, *g_dlldir;
+static BOOL g_plain;                                         /* PC_PLAIN: this installer must see an ordinary user */
 static int g_level, g_capture, g_verify, g_strict, g_wow;
 static DWORD g_tls = TLS_OUT_OF_INDEXES;
 static SRWLOCK g_lock = SRWLOCK_INIT;
@@ -631,8 +632,10 @@ static NTSTATUS NTAPI h_NtQueryKey(HANDLE h, ULONG c, PVOID b, ULONG l, PULONG r
     return st;
 }
 static NTSTATUS NTAPI h_NtSetSecurityObject(HANDLE h, ULONG i, PVOID sd) {
-    NTSTATUS st = o_NtSetSecurityObject(h, i, sd);
-    return OK(st) ? st : 0;                                   /* ACLs have no meaning inside the overlay */
+    WCHAR n[MAXP]; NTSTATUS st;
+    if (g_hive && public_name(h, n)) return 0;                /* permissions of one user would lock out the next computer */
+    st = o_NtSetSecurityObject(h, i, sd);
+    return (OK(st) || !g_capture) ? st : 0;                                   /* ACLs have no meaning inside the overlay */
 }
 
 static BOOL hive_open(void) {
@@ -647,7 +650,15 @@ static BOOL hive_open(void) {
         PLoad p = (PLoad)(void *)GetProcAddress(LoadLibraryW(L"advapi32.dll"), "RegLoadAppKeyW");
         LONG e = p ? p(f, &hk, KEY_ALL_ACCESS, 0, 0) : 127;
         if (!e) { g_hive = hk; ok = TRUE; }
-        else { WCHAR n[12]; utoa10(e, n); log_event(g_log, L"hive-error", n); }
+        else { WCHAR n[12]; utoa10(e, n); log_event(g_log, L"hive-error", n);
+            /* never continue on the registry of the computer; only restricted helper processes, which cannot write there, may */
+            { HMODULE nt = GetModuleHandleW(L"ntdll.dll"); HANDLE t; BYTE b[100]; ULONG r;
+              NTSTATUS (NTAPI *po)(HANDLE, ACCESS_MASK, PHANDLE) = (void *)GetProcAddress(nt, "NtOpenProcessToken");
+              NTSTATUS (NTAPI *pq)(HANDLE, ULONG, PVOID, ULONG, PULONG) = (void *)GetProcAddress(nt, "NtQueryInformationToken");
+              if (po && pq && po(GetCurrentProcess(), TOKEN_QUERY, &t) >= 0) {
+                  BOOL ok = pq(t, 25 /* integrity level */, b, sizeof b, &r) >= 0; CloseHandle(t);
+                  if (ok && ((SID *)((TOKEN_MANDATORY_LABEL *)b)->Label.Sid)->SubAuthority[0] >= 0x2000) TerminateProcess(GetCurrentProcess(), PC_NOHIVE);
+              } } }
     }
     if (ok) key_name(g_hive, g_hivepath);
     xfree(f); xfree(k); return ok;
@@ -727,6 +738,12 @@ static BOOL WINAPI h_CPIW(HANDLE tok, LPCWSTR app, LPWSTR cmd, LPSECURITY_ATTRIB
         r = o_CPIW(tok, NULL, ncmd, s1, s2, inh, fl, env, dir, si, pi, nt); e = GetLastError();
         xfree(ncmd); xfree(exe); SetLastError(e); return r;
     }
+    /* requests that Windows would carry out outside the layer: scheduled tasks and Store packages */
+    if (g_capture && ((!scmpi(base, L"schtasks.exe") && !sstri(rest, L"/query")) || (cmd && !scmpi(base, L"powershell.exe") && sstri(cmd, L"AppxPackage")))) {
+        WCHAR c[MAXP]; DWORD k = GetSystemDirectoryW(c + 1, 200); c[0] = '"'; c[k + 1] = 0; scat(c, L"\\cmd.exe\" /c exit 0", MAXP);
+        log_event(g_log, L"task", cmd ? cmd : L""); xfree(exe);
+        return o_CPIW(tok, NULL, c, s1, s2, inh, fl, env, NULL, si, pi, nt);
+    }
     if (g_capture && (!scmpi(base, L"pnputil.exe") || !scmpi(base, L"dpinst.exe") || !scmpi(base, L"dpinst64.exe"))) log_event(g_log, L"driver", exe);
     n = GetEnvironmentVariableW(L"SystemRoot", win, 60); if (n) scat(win, L"\\Sys", 80);
     ov = to_overlay(exe);
@@ -790,17 +807,31 @@ static HRESULT WINAPI h_GSL(HWND w, int c, LPITEMIDLIST *o) { WCHAR *d = fold_cs
 
 /* -------------------------------------------------- capture-only behaviour */
 
-static BOOL WINAPI h_IsUserAnAdmin(void) { return TRUE; }
+static BOOL WINAPI h_IsUserAnAdmin(void) { return !g_plain; }
+/* Objects that would let an installer continue outside the virtual layer: the Explorer automation used to start
+ * programs "as the original user", and the task scheduler. */
+typedef HRESULT (WINAPI *PCCI)(const GUID *, void *, DWORD, const GUID *, void **); static PCCI o_CCI;
+static HRESULT WINAPI h_CCI(const GUID *c, void *u, DWORD x, const GUID *i, void **o) {
+    static const GUID bad[] = {
+        { 0x9BA05972, 0xF6A8, 0x11CF, { 0xA4,0x42,0x00,0xA0,0xC9,0x0A,0x8F,0x39 } },      /* ShellWindows */
+        { 0xC08AFD90, 0xF2A1, 0x11D1, { 0x84,0x55,0x00,0xA0,0xC9,0x1F,0x38,0x80 } },      /* ShellBrowserWindow */
+        { 0x0F87369F, 0xA4E5, 0x4CFC, { 0xBD,0x3E,0x73,0xE6,0x15,0x45,0x72,0xDD } },      /* TaskScheduler */
+        { 0x148BD52A, 0xA2AB, 0x11CE, { 0xB1,0x1F,0x00,0xAA,0x00,0x53,0x05,0x03 } } };    /* TaskScheduler 1.0 */
+    int k;
+    for (k = 0; c && k < 4; k++) if (!memcmp(c, &bad[k], sizeof(GUID))) { log_event(g_log, k < 2 ? L"explorer" : L"task", L""); if (o) *o = NULL; return REGDB_E_CLASSNOTREG; }
+    return o_CCI(c, u, x, i, o);
+}
 typedef BOOL (WINAPI *PCTM)(HANDLE, PSID, PBOOL); static PCTM o_CTM;
 static BOOL WINAPI h_CTM(HANDLE t, PSID s, PBOOL r) {
     const BYTE *b = s;                                       /* S-1-5-32-544: local administrators */
-    if (b && b[1] == 2 && *(DWORD *)(b + 8) == 32 && *(DWORD *)(b + 12) == 544) { *r = TRUE; return TRUE; }
+    if (b && b[1] == 2 && *(DWORD *)(b + 8) == 32 && *(DWORD *)(b + 12) == 544) { *r = !g_plain; return TRUE; }
     return o_CTM(t, s, r);
 }
 NTFN(NTSTATUS, NtQueryInformationToken, (HANDLE, ULONG, PVOID, ULONG, PULONG))
 static NTSTATUS NTAPI h_NtQueryInformationToken(HANDLE t, ULONG c, PVOID b, ULONG l, PULONG r) {
     NTSTATUS st = o_NtQueryInformationToken(t, c, b, l, r);
-    if (OK(st) && b && l >= 4) {
+    if (OK(st) && b && l >= 4 && g_plain) { if (c == 20) *(DWORD *)b = 0; else if (c == 18) *(DWORD *)b = 3; }
+    else if (OK(st) && b && l >= 4) {
         if (c == 20) *(DWORD *)b = 1;                        /* TokenElevation */
         else if (c == 18) *(DWORD *)b = 2;                   /* TokenElevationTypeFull */
         else if (c == 2 && l >= sizeof(TOKEN_GROUPS)) {      /* TokenGroups: administrators enabled */
@@ -893,6 +924,7 @@ static void hook_module(PCW base, HMODULE m) {
         hook(m, "StartServiceW", h_STSW, &o_STSW); hook(m, "StartServiceA", h_STSA, &o_STSA); hook(m, "ChangeServiceConfig2W", h_CSC, &o_CSC); hook(m, "ChangeServiceConfig2A", h_CSCA, &o_CSCA);
         hook(m, "CloseServiceHandle", h_CLS, &o_CLS); hook(m, "DeleteService", h_DLS, &o_DLS);
     } else if (g_capture && !scmpi(base, L"user32.dll")) { void *d; hook(m, "ExitWindowsEx", h_ExitWin, &d); }
+    else if (g_capture && !scmpi(base, L"combase.dll")) hook(m, "CoCreateInstance", h_CCI, &o_CCI);
     else if (g_capture && !scmpi(base, L"msi.dll")) { void *d; hook(m, "MsiInstallProductW", h_MsiInstallW, &d); hook(m, "MsiInstallProductA", h_MsiInstallA, &d); }
 }
 typedef struct { ULONG Flags; PCUNICODE_STRING Full, Base; PVOID DllBase; ULONG Size; } LDR_NOTE;
@@ -909,7 +941,7 @@ static void start(HMODULE self) {
     static PCW const mods[] = { L"kernelbase.dll", L"sechost.dll", L"user32.dll", L"shell32.dll", L"msi.dll", NULL };
     if (!(g_root = envdup(L"PC_ROOT"))) return;
     s = xalloc((slen(g_root) + 8) * 2); scpy(s, L"\\??\\", 5); scat(s, g_root, slen(g_root) + 8); g_ntroot = s;
-    g_log = envdup(L"PC_LOG"); g_device = envdup(L"PC_DEVICE"); g_msi = envdup(L"PC_MSI"); g_src = envdup(L"PC_SRC");
+    g_log = envdup(L"PC_LOG"); g_device = envdup(L"PC_DEVICE"); g_msi = envdup(L"PC_MSI"); g_src = envdup(L"PC_SRC"); { WCHAR *q = envdup(L"PC_PLAIN"); g_plain = q != NULL; xfree(q); }
     s = envdup(L"PC_MODE"); if (s) { g_capture = !scmpi(s, L"capture"); g_verify = !scmpi(s, L"verify"); g_strict = g_verify; xfree(s); }
     s = envdup(L"PC_LEVEL"); g_level = s ? s[0] - '0' : 3; xfree(s);
     parse_map(envdup(L"PC_MAP"));
@@ -931,7 +963,8 @@ static void start(HMODULE self) {
         HK(nt, NtOpenKeyEx); HK(nt, NtOpenKey); HK(nt, NtCreateKey); HK(nt, NtSetValueKey); HK(nt, NtDeleteValueKey); HK(nt, NtDeleteKey);
         HK(nt, NtQueryValueKey); HK(nt, NtEnumerateKey); HK(nt, NtEnumerateValueKey); HK(nt, NtQueryKey);
     }
-    if (g_capture) { HK(nt, NtSetSecurityObject); HK(nt, NtQueryInformationToken); }
+    HK(nt, NtSetSecurityObject);
+    if (g_capture) { HK(nt, NtQueryInformationToken); }
     kb = GetModuleHandleW(L"kernelbase.dll");
     hook((kb && GetProcAddress(kb, "CreateProcessInternalW")) ? kb : GetModuleHandleW(L"kernel32.dll"), "CreateProcessInternalW", h_CPIW, &o_CPIW);
     for (i = 0; mods[i]; i++) { HMODULE m = GetModuleHandleW(mods[i]); if (m) hook_module(mods[i], m); }

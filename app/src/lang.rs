@@ -1,7 +1,11 @@
 //! Wording of findings, in Hebrew and English.
 use crate::{convert::limits, report::*};
 
-pub fn status(he: bool, s: Status) -> (&'static str, &'static str) {
+pub fn status(he: bool, r: &Report) -> (&'static str, &'static str) {
+    let s = r.status;
+    if s == Status::Partial && r.notes.iter().filter(|n| limits(&n.code)).all(|n| ["no-window", "console", "not-moved"].contains(&n.code.as_str())) {
+        return if he { ("הגרסה נוצרה, ונדרשת בדיקה שלכם", "התוכנה פועלת, אבל לא היה אפשר לאמת את ההפעלה באופן אוטומטי.") } else { ("Created, but please check it yourself", "The program runs, but its start could not be fully verified automatically.") };
+    }
     match (s, he) {
         (Status::Clean, true) => ("הגרסה הניידת אומתה ב-Windows נקי", "התוכנה עלתה גם במחשב שאין בו שום רכיב שלה."),
         (Status::Verified, true) => ("הגרסה הניידת מוכנה", "התוכנה עלתה פעמיים, בפעם השנייה מתיקייה אחרת. הבדיקה נעשתה במחשב הזה."),
@@ -14,7 +18,7 @@ pub fn status(he: bool, s: Status) -> (&'static str, &'static str) {
     }
 }
 /// 0 information, 1 limitation, 2 failure
-pub fn severity(n: &Note, failed: bool) -> u8 { if limits(&n.code) || n.code == "clean-failed" { 1 } else if failed && !["assoc", "shell-ext", "added-dll", "added-net", "update-service", "msi-actions", "reboot", "no-icon"].contains(&n.code.as_str()) { 2 } else { 0 } }
+pub fn severity(n: &Note, failed: bool) -> u8 { if limits(&n.code) || n.code == "clean-failed" { 1 } else if failed && !["assoc", "shell-ext", "added-dll", "added-net", "update-service", "msi-actions", "reboot", "no-icon", "task", "missing-dll", "clean-ok"].contains(&n.code.as_str()) { 2 } else { 0 } }
 
 pub fn note(he: bool, n: &Note) -> String {
     let a = n.arg.as_str(); let mark = if he && !a.is_empty() { format!("\u{200E}{a}\u{200E}") } else { a.into() }; // keeps "C++" and paths in order inside Hebrew
@@ -42,15 +46,16 @@ pub fn note(he: bool, n: &Note) -> String {
         "update-service" => p("שירות העדכון האוטומטי ({}) לא נכלל.", "The automatic update service ({}) is not included."),
         "com-server" => p("הרכיב {} נרשם ב-Windows לשימוש של תוכנות אחרות, ולא יהיה זמין להן.", "{} registers with Windows for use by other programs and will not be available to them."),
         "level" => p("התוכנה לא עלתה בבידוד מלא, ולכן היא רצה בבידוד קל יותר. חלק מההגדרות עלולות להישמר במחשב.", "The program did not start with full isolation, so it uses a lighter one. Some settings may be stored on the computer."),
-        "leak" => p("נשאר במחשב אחרי הבדיקה: {}", "Left on the computer after the test: {}"),
+        "leak" => p("נוסף למחשב עצמו, מחוץ לתיקייה הניידת: {}", "Added to the computer itself, outside the portable folder: {}"),
         "host-module" => p("התוכנה השתמשה ברכיב של המחשב הזה: {}", "The program used a component of this computer: {}"),
-        "missing-dll" => p("חסרה הספרייה {}, והיא אינה מותקנת גם במחשב הזה.", "The library {} is missing, and is not installed on this computer either."),
+        "missing-dll" => p("אחד הרכיבים מבקש את הספרייה {}, שאינה כלולה בהתקנה ואינה קיימת במחשב הזה. גם בהתקנה רגילה היא הייתה חסרה.", "One component asks for the library {}, which is neither in the installer nor on this computer. A normal installation would lack it too."),
         "net-missing" => p("התוכנה דורשת {}. הרכיב לא נמצא במחשב הזה ולכן לא צורף.", "The program needs {}. It was not found on this computer, so it is not included."),
         "net35" => p("התוכנה דורשת ‎.NET Framework 3.5, שצריך להפעיל ב-Windows של כל מחשב.", "The program needs .NET Framework 3.5, which has to be enabled in Windows on each computer."),
         "webview" => p("התוכנה משתמשת ב-Microsoft Edge WebView2. הוא קיים ב-Windows 11 וברוב מחשבי Windows 10, אך אינו חלק מהתיקייה.", "The program uses Microsoft Edge WebView2. Windows 11 and most Windows 10 computers have it, but it is not part of the folder."),
         "no-window" => p("התוכנה פועלת אבל לא הציגה חלון. אם היא יושבת ליד השעון זה תקין, וכדאי לבדוק ידנית.", "The program is running but showed no window. That is normal for a tray program; please check it yourself."),
         "console" => p("זו תוכנת שורת פקודה, ולכן בדיקת ההפעלה חלקית.", "This is a command-line program, so the launch test is limited."),
         "not-moved" => p("לא היה אפשר לבדוק הפעלה מתיקייה אחרת.", "Starting from another folder could not be tested."),
+        "task" => p("משימה מתוזמנת או חבילת Store שההתקנה ביקשה ליצור ב-Windows לא נוצרה.", "A scheduled task or Store package that the installer wanted to add to Windows was not created."),
         "added-dll" => p("צורפה ספריית מערכת נדרשת: {}", "Added a required runtime library: {}"),
         "added-net" => p("צורף רכיב נדרש: {}", "Added a required component: {}"),
         "msi-actions" => p("{} פעולות מיוחדות של ההתקנה לא בוצעו. לרוב אין לכך השפעה.", "{} special installer actions were skipped. This usually has no effect."),

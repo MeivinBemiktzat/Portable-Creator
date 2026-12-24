@@ -24,7 +24,9 @@ fn log_lines(p: &Path) -> Vec<(String, String)> { String::from_utf8_lossy(&std::
 
 pub fn convert(o: &Options, sink: &dyn Sink) -> Report {
     let t = Instant::now(); let mut r = Report { installer: fname(&o.installer), os: os_version(), ..Default::default() };
-    if let Err(n) = work(o, sink, &mut r) {
+    let before = snapshot();
+    if let Err(n) = work(o, sink, &mut r, &before) {
+        let names = [lc(&r.name), "squirreltemp".into()].into(); leaks(&before, &names, &mut r);
         r.status = Status::Failed; r.notes.insert(0, n);
         // a failed conversion leaves nothing behind that could be mistaken for a working program
         if !r.root.as_os_str().is_empty() { collect_log(&mut r); if !remove(&r.root) { let p = r.root.display().to_string(); r.note("left", p); } r.root = PathBuf::new(); }
@@ -33,7 +35,7 @@ pub fn convert(o: &Options, sink: &dyn Sink) -> Report {
 }
 fn remove(p: &Path) -> bool { for _ in 0..12 { if !p.exists() || std::fs::remove_dir_all(p).is_ok() { return true; } sleep(250); } false }
 
-fn work(o: &Options, sink: &dyn Sink, r: &mut Report) -> R<()> {
+fn work(o: &Options, sink: &dyn Sink, r: &mut Report, before: &BTreeSet<String>) -> R<()> {
     sink.step(Step::Analyse, -1, "");
     let info = match detect(&o.installer) { Ok(i) => i, Err(e) if e == "format" || e == "msi" => return no("not-installer", ""), Err(e) => return no("unreadable", e) };
     r.name = info.name.clone(); r.version = info.version.clone(); r.kind = info.kind.name().into();
@@ -47,17 +49,16 @@ fn work(o: &Options, sink: &dyn Sink, r: &mut Report) -> R<()> {
     let ini = rt.join("app.ini");
     ini_set(&ini, "App", "Name", &info.name); ini_set(&ini, "App", "Profile", &env("USERPROFILE"));
 
-    let before = snapshot();
     sink.step(Step::Capture, 0, "");
     let mut shown = o.interactive || info.kind.silent().is_none();
     if info.kind == Kind::Msi {
         let c = sink.cancel();
         if let Err(e) = msi::apply(&o.installer, &root, &[], &|p, f| { sink.step(Step::Capture, p as i32, f); !c.load(Relaxed) }) { return if e == "cancel" { no("cancelled", "") } else { no("msi", e) }; }
     } else {
-        let mut code = capture(o, &root, if shown { "" } else { info.kind.silent().unwrap() }, shown, sink)?;
+        let mut code = capture(o, info.kind, &root, if shown { "" } else { info.kind.silent().unwrap() }, shown, sink)?;
         // NsisMultiUser refuses a silent start until it is told for whom to install
-        if !shown && code == "666660" { reset(&root); code = capture(o, &root, "/S /allusers", false, sink)?; }
-        if !shown && programs(&root).is_empty() { shown = true; reset(&root); code = capture(o, &root, "", true, sink)?; }  // silent mode was not accepted
+        if !shown && code == "666660" { reset(&root); code = capture(o, info.kind, &root, "/S /allusers", false, sink)?; }
+        if !shown && programs(&root).is_empty() { shown = true; reset(&root); code = capture(o, info.kind, &root, "", true, sink)?; }  // silent mode was not accepted
         if programs(&root).is_empty() { sample(&root, r); return no("nothing-installed", code); }
     }
     let _ = shown;
@@ -102,20 +103,24 @@ fn work(o: &Options, sink: &dyn Sink, r: &mut Report) -> R<()> {
     if r.level < 3 { r.note("level", r.level.to_string()); }
 
     let names = captured_names(&root, &info.name);
-    for x in snapshot().difference(&before) {
-        let leaf = lc(x.rsplit('\\').next().unwrap_or(x)); r.log.push(format!("new on this computer: {x}"));
-        if names.contains(&leaf) { r.note("leak", x.clone()); }
-    }
+    leaks(before, &names, r);
     let host: BTreeSet<String> = log_lines(&root.join("Data\\verify.log")).into_iter().filter(|(k, v)| k == "module" && foreign(v, &root)).map(|(_, v)| v).collect();
-    for m in host { let l = lc(&m); if let Some(i) = l.find("\\dotnet\\") { r.note("host-module", &m[..i + 7]); } else if l.contains("\\common files\\") { r.note("host-module", m); } else { r.log.push(format!("module of this computer: {m}")); } }
+    for m in host { let l = lc(&m); if let Some(i) = l.find("\\dotnet\\") { r.note("host-module", &m[..i + 7]); } else if l.contains("\\common files\\") && !["ink", "textconv", "triedit", "vgx", "msinfo"].iter().any(|d| l.contains(&format!("\\microsoft shared\\{d}\\"))) { r.note("host-module", m); } else { r.log.push(format!("module of this computer: {m}")); } }
     collect_log(r); std::fs::remove_file(root.join("Data\\verify.log")).ok(); std::fs::remove_file(root.join("Data\\capture.log")).ok(); std::fs::remove_file(msi::shortcuts_file(&root)).ok();
     let files = walk(&root); r.files = files.len(); r.size = files.iter().filter_map(|f| f.metadata().ok()).map(|m| m.len()).sum();
     r.status = if r.notes.iter().any(|n| limits(&n.code)) { Status::Partial } else { Status::Verified };
     Ok(())
 }
 /// Findings that mean "not a complete portable program".
-pub fn limits(code: &str) -> bool { ["driver", "service", "com-server", "level", "leak", "host-module", "missing-dll", "net-missing", "net35", "webview", "no-window", "console", "not-moved"].contains(&code) }
+pub fn limits(code: &str) -> bool { ["driver", "service", "com-server", "level", "leak", "host-module", "net-missing", "net35", "webview", "no-window", "console", "not-moved"].contains(&code) }
 
+/// What appeared on the real computer although it should not have.
+fn leaks(before: &BTreeSet<String>, names: &BTreeSet<String>, r: &mut Report) {
+    for x in snapshot().difference(before) {
+        let leaf = lc(x.rsplit('\\').next().unwrap_or(x)); r.log.push(format!("new on this computer: {x}"));
+        if names.contains(&leaf) { r.note("leak", x.clone()); }
+    }
+}
 fn collect_log(r: &mut Report) {
     let mut m: BTreeMap<String, usize> = BTreeMap::new();
     for f in ["capture.log", "verify.log"] { for (k, v) in log_lines(&r.root.join("Data").join(f)) { if k != "module" { *m.entry(format!("{}: {k} {v}", &f[..f.len() - 4])).or_default() += 1; } } }
@@ -127,10 +132,11 @@ fn reset(root: &Path) { remove(&root.join("Files")); remove(&root.join("Data"));
 
 /* ------------------------------------------------------------- capture */
 
-fn capture(o: &Options, root: &Path, args: &str, shown: bool, sink: &dyn Sink) -> R<String> {
+fn capture(o: &Options, kind: Kind, root: &Path, args: &str, shown: bool, sink: &dyn Sink) -> R<String> {
     use std::os::windows::process::CommandExt;
     let mut c = Command::new(root.join("Runtime\\pc32.exe")); c.raw_arg(format!("/capture \"{}\" {args}", o.installer.display()));
     if let Ok(me) = std::env::current_exe() { c.env("PC_MSI", me); }
+    if kind == Kind::Squirrel { c.env("PC_PLAIN", "1"); }                // it installs per user, and leaves through Explorer when elevated
     c.current_dir(o.installer.parent().unwrap_or(Path::new(".")));
     let mut ch = match c.spawn() { Ok(c) => c, Err(e) => return no("blocked", e.to_string()) };
     let log = root.join("Data\\capture.log"); let mut state = (0u64, 0usize); let mut idle = Instant::now(); let mut last = Instant::now(); let label = if shown { "wait-user" } else { "" };
@@ -222,11 +228,13 @@ fn read_link(f: &Path) -> Option<msi::Shortcut> {
 fn tidy(root: &Path) {
     let f = root.join("Files");
     for d in ["Windows\\Installer", "Windows\\Prefetch", "Windows\\Temp", "Windows\\Logs", "Windows\\SoftwareDistribution", "Windows\\System32\\config", "ProgramData\\Package Cache", "ProgramData\\Microsoft\\Windows\\WER", "AppData\\Microsoft\\Windows\\Recent", "LocalAppData\\Temp", "LocalAppData\\Microsoft\\Windows", "LocalAppData\\CrashDumps", "LocalAppData\\Microsoft\\CLR_v4.0", "LocalAppData\\Microsoft\\CLR_v4.0_32"] { let p = f.join(d); if p.starts_with(&f) { std::fs::remove_dir_all(p).ok(); } }
+    for c in 'A'..='Z' { std::fs::remove_dir(f.join(format!("Drive_{c}"))).ok(); }      // only succeeds when empty
 }
 fn own_keys(root: &Path) {
     let Ok(h) = Key::hive(root) else { return };
     const SHARED: [&str; 16] = ["microsoft", "classes", "policies", "wow6432node", "registeredapplications", "clients", "odbc", "intel", "nvidia corporation", "ati technologies", "amd", "khronos", "javasoft", "netscape", "mozillaplugins", "windows"];
     for r in ["HKCU\\Software", "HKLM\\Software"] { for k in h.open(r, 0).map(|k| k.subkeys()).unwrap_or_default() { if !SHARED.contains(&lc(&k).as_str()) { h.create(&format!("Owned\\{k}")); } } }
+    h.open_to_all(true);
 }
 /// Adds runtime libraries which came from this computer and not from the installer.
 fn dependencies(root: &Path, main: &Path, r: &mut Report) {
@@ -281,7 +289,7 @@ fn mechanisms(root: &Path, ev: &[(String, String)], r: &mut Report) {
     for (k, v) in ev { match k.as_str() {
         "driver" => r.note("driver", v.split('|').next().unwrap_or(v)),
         "service" => { let n = v.split('|').next().unwrap_or(v); let l = lc(v); r.note(if l.contains("update") || l.contains("maintenance") { "update-service" } else { "service" }, n); }
-        "msi-actions" => r.note("msi-actions", v.clone()), "msi-error" => r.note("msi-error", v.clone()), "hive-error" => r.note("hive-error", v.clone()), "reboot" => r.note("reboot", ""), _ => {} } }
+        "msi-actions" => r.note("msi-actions", v.clone()), "msi-error" => r.note("msi-error", v.clone()), "hive-error" => r.note("hive-error", v.clone()), "reboot" => r.note("reboot", ""), "task" => r.note("task", ""), _ => {} } }
     let Ok(h) = Key::hive(root) else { return }; let vfs = Vfs::new(root); let mut assoc = false;
     for c in ["HKLM\\Software\\Classes", "HKCU\\Software\\Classes"] {
         let Some(k) = h.open(c, 0) else { continue };
@@ -309,6 +317,7 @@ fn ini_exe(root: &Path) -> Option<PathBuf> { let e = ini_get(&root.join("Runtime
 /// Success only with positive evidence: a window that stays and answers.
 pub fn judge(l: &[(String, String)], console: bool) -> Result<Option<Note>, Note> {
     let g = |k: &str| l.iter().find(|x| x.0 == k).map(|x| x.1.as_str()); let n = |c: &str, a: &str| Note { code: c.into(), arg: a.into() };
+    if g("exit") == Some("3763356465") { return Err(n("hive", "")); }                   // PC_NOHIVE
     if let Some(e) = g("start-failed") { return Err(n("blocked", e)); }
     if g("hung").is_some() { return Err(n("hung", "")); }
     if g("class").is_some() {
